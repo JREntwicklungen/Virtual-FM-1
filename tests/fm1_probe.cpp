@@ -24,6 +24,7 @@
 #include "FmSynth.h"
 #include "FeluccaSeq.h"
 #include "FeluccaSync.h"
+#include "../firmwares/skiff/SkiffLink.h"
 #include "Firmwares.h"
 #if FM1_FELUCCA
  #include "FeluccaEngine.h"
@@ -82,6 +83,8 @@ int main(int argc, char** argv) {
         std::printf("rendered %s note %d to %s\n", fm1::voiceName(snd->voice).c_str(), note, argv[8]);
         return 0;
     }
+    if (cmd == "skiff-info" || cmd == "skiff-pull")
+        return skiff::probe(cmd, argc, argv);
     if (cmd == "ports") {
         for (auto& d : Fm1Link::inputs()) std::printf("in : %s\n", d.name.toRawUTF8());
         for (auto& d : Fm1Link::outputs()) std::printf("out: %s\n", d.name.toRawUTF8());

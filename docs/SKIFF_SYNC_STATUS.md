@@ -7,3 +7,15 @@ Source baselines: Virtual-FM-1 c52668953231655046ee142d2b3ab4fd2c8ca0b4; SKIFF t
 - The new header is transport-independent and requests only INFO/LIST/GET. It validates ordered manifest IDs, lengths, offsets, CRC and cancellation. It retains raw sample objects; semantic sample/project validation and native engine import are pending.
 - Mock test: compile from root with c++ -std=c++17 -Wall -Wextra -pedantic tests/skiff_pull_test.cpp -o /tmp/skiff_pull_test && /tmp/skiff_pull_test.
 - Pending: connect to Fm1Link, verify exact identity/port pairing and real hardware, export archive, port engine, state recall, live sync and multi-out. No hardware, plugin or build validation claimed.
+
+## Milestone 2
+The existing macOS fm1_probe now has isolated skiff-info and skiff-pull commands using Fm1Link directly, without generic firmware identification or automatic writes. Explicit port IDs avoid ambiguous input/output pairing. The caller must verify that the ports are the SKIFF device; INFO is a candidate check only. Capture requires --allow-capture and saves an upstream-format JSON with all objects, not a plugin state. Existing file replacement is refused (not a concurrency guarantee). Close other editors before testing. CMake registers the mock regression; native JUCE build and hardware remain unverified.
+
+Build on macOS from the repository root (dependencies as in README):
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DFM1_BUILD_TOOLS=ON -DFM1_COPY_PLUGIN=OFF
+cmake --build build --config Release --target skiff_pull_test fm1_probe
+ctest --test-dir build -C Release -R skiff_pull_test --output-on-failure
+find build -type f -name fm1_probe
+```
+Run the found executable with skiff-info (no IDs) to list port identifiers, then skiff-info INPUT_ID OUTPUT_ID, then optionally skiff-pull INPUT_ID OUTPUT_ID capture.json --allow-capture after stopping playback. Never run on another firmware. No engine import yet.

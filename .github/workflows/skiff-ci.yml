@@ -88,6 +88,12 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/skiff_stems_test.cpp skiff-source/build/isolated/core.o -pthread -lm -o skiff-source/build/isolated/stems_test
           skiff-source/build/isolated/stems_test skiff-source/build/e2e/imported.flash
+      - name: Verify native MIDI routing, live save and offline song export
+        run: |
+          for test in skiff_midi_test skiff_export_test; do
+            c++ -std=c++17 -Wall -Wextra -Werror -pedantic -Ifirmwares/skiff "tests/$test.cpp" skiff-source/build/isolated/core.o -pthread -lm -o "skiff-source/build/isolated/$test"
+            "skiff-source/build/isolated/$test"
+          done
   macos-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15

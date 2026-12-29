@@ -10,6 +10,7 @@ int skf_boot_flash(const uint8_t*,uint32_t);
 int skf_copy_flash(uint8_t*,uint32_t);
 int skf_restore_object(uint32_t,const uint8_t*,uint32_t);
 void skf_render(float*,float*,uint32_t);
+void skf_render_stems(float*,float*,float**,uint32_t);
 uint32_t skf_midi(uint32_t,uint32_t,uint32_t);
 uint32_t skf_playing();
 void skf_test_play_button(int);

@@ -76,6 +76,7 @@ jobs:
           mkdir -p skiff-source/build/isolated
           clang --version
           python3 engines/skiff/prepare_host_samples.py skiff-source
+          python3 engines/skiff/prepare_host_stems.py skiff-source
           python3 engines/felucca/fel_state_build.py --cc clang --src engines/skiff/skiff_core.c --out skiff-source/build/isolated/core.o --prefix skf_ --work skiff-source/build/isolated --pic --flag=-ffp-contract=off '-DFEL_BSS_SECTION="felbss"' '-DFEL_DATA_SECTION="feldata"' -Iskiff-source -Iskiff-source/build/gen -Iskiff-source/firmware/src
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/skiff_isolation_test.cpp skiff-source/build/isolated/core.o -pthread -lm -o skiff-source/build/isolated/test
           skiff-source/build/isolated/test
@@ -83,6 +84,10 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/skiff_isolated_music_test.cpp skiff-source/build/isolated/core.o -pthread -lm -o skiff-source/build/isolated/music_test
           skiff-source/build/isolated/music_test skiff-source/build/e2e/imported.flash skiff-source/build/e2e/imported.f32
+      - name: Verify isolated stereo stems and unchanged master
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/skiff_stems_test.cpp skiff-source/build/isolated/core.o -pthread -lm -o skiff-source/build/isolated/stems_test
+          skiff-source/build/isolated/stems_test skiff-source/build/e2e/imported.flash
   macos-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15

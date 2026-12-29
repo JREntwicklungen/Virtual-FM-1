@@ -35,6 +35,9 @@ public:
     void render(float* l,float* r,unsigned n) {
         std::lock_guard<std::mutex> g(lock_);bind();skf_render(l,r,n);
     }
+    void renderStems(float* l,float* r,float** stems,unsigned n) {
+        std::lock_guard<std::mutex> g(lock_);bind();skf_render_stems(l,r,stems,n);
+    }
     void midi(const uint8_t* p,int n) {
         if(n<1 || n>3 || !p || p[0]==0xf0 || p[0]==0xf7) return;
         std::lock_guard<std::mutex> g(lock_);bind();

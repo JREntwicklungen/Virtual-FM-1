@@ -26,7 +26,16 @@ static const char* stateName(FeluccaEngine::Flavor f, FeluccaEngine::Release r);
 #endif
 
 FM1Processor::FM1Processor()
-    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor(BusesProperties().withOutput("Output / Track 1", juce::AudioChannelSet::stereo(), true)
+   #if FM1_SKIFF
+        .withOutput("SKIFF Track 2", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 3", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 4", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 5", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 6", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF FX", juce::AudioChannelSet::stereo(), false)
+   #endif
+      ),
       apvts(*this, nullptr, "params", Params::layout(felText_)),
       params(apvts),
       session(link) {
@@ -319,7 +328,14 @@ void FM1Processor::prepareEngine() {
 
 bool FM1Processor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     auto out = layouts.getMainOutputChannelSet();
-    return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
+    if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo()) return false;
+   #if FM1_SKIFF
+    for (int i=1;i<layouts.outputBuses.size();++i) {
+        auto b=layouts.outputBuses[i];
+        if (!b.isDisabled() && (b!=juce::AudioChannelSet::stereo() || out!=juce::AudioChannelSet::stereo())) return false;
+    }
+   #endif
+    return true;
 }
 
 void FM1Processor::pushNoteOn(int note, int vel) {
@@ -358,9 +374,10 @@ void FM1Processor::applyParamsToEngine() {
     synth_.setFilter(ef);
 }
 
-void FM1Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+void FM1Processor::processBlock(juce::AudioBuffer<float>& allOutputs, juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals noDenormals;
-    buffer.clear();
+    allOutputs.clear();
+    auto buffer=getBusBuffer(allOutputs,false,0);
     const int numSamples = buffer.getNumSamples();
     if (mono_.getNumSamples() < numSamples) mono_.setSize(1, numSamples, false, false, true);
     // a firmware the plugin cannot play yet (Felucca, until its engines are in) is silent
@@ -373,7 +390,7 @@ void FM1Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuff
    #if FM1_SKIFF
     if (firmwareId()=="skiff") {
         keyboardMidi.removeNextBlockOfMessages(midi,numSamples);
-        renderSkiff(buffer,midi);
+        renderSkiff(allOutputs,midi);
         return;
     }
    #endif
@@ -1166,6 +1183,11 @@ void FM1Processor::prepareFelucca() {
         block = felL_.maxInputFor(hostBlock_);
     }
     felBuf_.setSize(2, block);
+   #if FM1_SKIFF
+    skiffStems_.setSize(14,block);
+    skiffHostStems_.setSize(14,hostBlock_);
+    if(felConvert_) for(auto& c:skiffConverters_) c.prepare(FeluccaEngine::kRate,hostRate_,hostBlock_);
+   #endif
     setLatencySamples(felConvert_ ? int(std::lround(felL_.latencyOut())) : 0);
 }
 
@@ -1367,30 +1389,56 @@ bool FM1Processor::applyFeluccaState(FeluccaEngine& f, const juce::ValueTree& t,
 }
 
 #if FM1_SKIFF
-void FM1Processor::renderSkiff(juce::AudioBuffer<float>& buffer,juce::MidiBuffer& midi) {
+void FM1Processor::renderSkiff(juce::AudioBuffer<float>& all,juce::MidiBuffer& midi) {
     auto f=std::atomic_load(&skiff_);
-    const int n=buffer.getNumSamples(), chans=buffer.getNumChannels();
+    auto main=getBusBuffer(all,false,0);
+    const int n=main.getNumSamples(), chans=main.getNumChannels();
     if(!f || n<=0 || chans==0){midi.clear();return;}
     const int need=felConvert_?felL_.inputNeeded(n):n;
-    if(need>felBuf_.getNumSamples()){midi.clear();return;} // do not allocate in callback
+    if(need>felBuf_.getNumSamples() || n>skiffHostStems_.getNumSamples()){midi.clear();return;}
     float* l=felBuf_.getWritePointer(0);float* r=felBuf_.getWritePointer(1);
+    auto render=[&](int from,int count){
+        float* stems[14];
+        for(int c=0;c<14;++c) stems[c]=skiffStems_.getWritePointer(c)+from;
+        f->renderStems(l+from,r+from,stems,unsigned(count));
+    };
     int p0=0;
     for(const auto meta:midi){
         const auto m=meta.getMessage();
         int at=felConvert_?int(juce::int64(meta.samplePosition)*need/n):meta.samplePosition;
         at=juce::jlimit(0,need,at);
-        if(at>p0){f->render(l+p0,r+p0,unsigned(at-p0));p0=at;}
+        if(at>p0){render(p0,at-p0);p0=at;}
         f->midi(m.getRawData(),m.getRawDataSize());
     }
-    if(p0<need)f->render(l+p0,r+p0,unsigned(need-p0));
+    if(p0<need)render(p0,need-p0);
+    // Always advance all resamplers together, including disabled outputs.
     if(felConvert_){
-        felL_.process(l,need,buffer.getWritePointer(0),n);
-        if(chans>1)felR_.process(r,need,buffer.getWritePointer(1),n);
-        else if(mono_.getNumSamples()>=n){felR_.process(r,need,mono_.getWritePointer(0),n);buffer.addFrom(0,0,mono_,0,0,n);buffer.applyGain(0.5f);}
+        felL_.process(l,need,main.getWritePointer(0),n);
+        if(chans>1)felR_.process(r,need,main.getWritePointer(1),n);
+        else{felR_.process(r,need,mono_.getWritePointer(0),n);main.addFrom(0,0,mono_,0,0,n);main.applyGain(0.5f);}
+        for(int c=0;c<14;++c){
+            auto& cv=skiffConverters_[size_t(c)];
+            jassert(cv.inputNeeded(n)==need);
+            cv.process(skiffStems_.getReadPointer(c),need,skiffHostStems_.getWritePointer(c),n);
+        }
     }else{
-        buffer.copyFrom(0,0,l,n);
-        if(chans>1)buffer.copyFrom(1,0,r,n);
-        else{buffer.addFrom(0,0,r,n);buffer.applyGain(0.5f);}
+        main.copyFrom(0,0,l,n);
+        if(chans>1)main.copyFrom(1,0,r,n);
+        else{main.addFrom(0,0,r,n);main.applyGain(0.5f);}
+    }
+    bool multi=false;
+    for(int b=1;b<getBusCount(false);++b) if(getChannelCountOfBus(false,b)>0)multi=true;
+    if(multi){
+        const auto& stems=felConvert_?skiffHostStems_:skiffStems_;
+        main.clear();
+        // Keep tracks whose aux is disabled audible on the main bus.
+        // With all seven buses enabled the main bus is strictly Track 1.
+        for(int b=0;b<7;++b){
+            auto dst=getBusBuffer(all,false,b);
+            if(b==0 || dst.getNumChannels()!=2){
+                for(int c=0;c<2;++c) main.addFrom(c,0,stems,b*2+c,0,n);
+            }else for(int c=0;c<2;++c)dst.copyFrom(c,0,stems,b*2+c,0,n);
+        }
     }
     midi.clear();
 }

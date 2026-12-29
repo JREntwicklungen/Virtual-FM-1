@@ -45,6 +45,19 @@ void skf_render(float *l,float *r,uint32_t n) {
         l+=k; r+=k; n-=k;
     }
 }
+/* One render advances the device and all fourteen sample-aligned stems. */
+void skf_render_stems(float *l,float *r,float **stems,uint32_t n) {
+    uint32_t offset=0;
+    while(n) {
+        uint32_t k=n>1024u?1024u:n;
+        web_render(k);
+        memcpy(l+offset,web_out_l(),k*sizeof(float));
+        memcpy(r+offset,web_out_r(),k*sizeof(float));
+        for(uint32_t c=0;c<14;++c)
+            memcpy(stems[c]+offset,skf_stem_out[c],k*sizeof(float));
+        offset+=k; n-=k;
+    }
+}
 uint32_t skf_midi(uint32_t s,uint32_t a,uint32_t b) { return web_midi(s,a,b); }
 void skf_buttons(uint32_t labels) { web_buttons(labels); }
 uint32_t skf_now(void) { return web_now_ms(); }

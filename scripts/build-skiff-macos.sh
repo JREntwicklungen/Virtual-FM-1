@@ -28,6 +28,7 @@ PY="$WORK/venv/bin/python"
 "$PY" -m pip install pillow fonttools numpy scipy
 (cd "$SOURCE"; "$PY" -c 'from tools.build import generate; generate()')
 "$PY" engines/skiff/prepare_host_samples.py "$SOURCE"
+"$PY" engines/skiff/prepare_host_stems.py "$SOURCE"
 ARCH="$(uname -m)"
 cmake -S "$ROOT" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER="$(xcrun --find clang)" -DCMAKE_CXX_COMPILER="$(xcrun --find clang++)" \

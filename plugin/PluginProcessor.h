@@ -243,6 +243,8 @@ private:
    #if FM1_SKIFF
     std::shared_ptr<skiff::Engine> skiff_;
     skiff::Bytes skiffSaved_;
+    std::array<RateConverter,14> skiffConverters_;
+    juce::AudioBuffer<float> skiffStems_,skiffHostStems_;
     void renderSkiff(juce::AudioBuffer<float>&,juce::MidiBuffer&);
    #endif
     std::atomic<int> firmwareIndex_{1};               // into fm1::firmwareChoices()

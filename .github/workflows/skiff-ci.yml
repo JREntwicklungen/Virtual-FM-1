@@ -58,6 +58,7 @@ jobs:
         run: |
           mkdir -p skiff-source/build/e2e
           cd skiff-source
+          python3 tools/gen_waves.py build/genwav
           python3 tests/slice_loop.py build/e2e/loop
           python3 tools/fm1_sample_upload.py build LOOP build/e2e/loop build/e2e/loop.wav:60
           cd ..

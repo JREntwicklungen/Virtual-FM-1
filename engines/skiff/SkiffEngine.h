@@ -45,6 +45,12 @@ public:
         std::lock_guard<std::mutex> g(lock_);bind();
         skf_midi(p[0],n>1?p[1]:0,n>2?p[2]:0);
     }
+    int followSound(const Bytes& data, const Bytes& previous) {
+        std::lock_guard<std::mutex> g(lock_);
+        bind();
+        return skf_follow_sound(data.data(),uint32_t(data.size()),
+            previous.size()==data.size() ? previous.data() : nullptr);
+    }
     void dawMode(bool enabled) {
         std::lock_guard<std::mutex> g(lock_);
         if (daw_ == enabled) return;

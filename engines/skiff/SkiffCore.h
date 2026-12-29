@@ -6,6 +6,7 @@ int skf_state_init(void*);
 void skf_bind(void*);
 void skf_boot_empty();
 void skf_stop();
+int skf_follow_sound(const uint8_t*,uint32_t,const uint8_t*);
 void skf_daw_mode(int);
 int skf_capture_live();
 uint32_t skf_flash_size();

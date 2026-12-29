@@ -59,6 +59,38 @@ int skf_capture_live(void) {
 static uint8_t host_channels[NTRK], host_auto, host_remote;
 static int16_t host_route;
 static int host_daw;
+/* Read-only editor TRACK_DUMP received on the host. Mirror sound fields
+ * only, using the same exclusions as preset_fill. Never touch the device. */
+int skf_follow_sound(const uint8_t *d,uint32_t n,const uint8_t *last) {
+    const unsigned base=3+2*P_COUNT;
+    if (!d || n<base || n!=base+(d[1]==ENGI_FM6 ? FM6_PACKED : 0)) return -1;
+    for (unsigned i=0;i<n;++i) if(d[i]>127) return -1;
+    unsigned k=d[0], e=d[1], pi=d[2];
+    if(k>=NTRK || e>=NENGINES || e==ENGI_DIGITAL || !eng_allowed(k,e) ||
+       pi>=ENGINES[e]->npresets) return -1;
+    track_t *t=&trk[k];
+    int changed=!last || memcmp(last,d,3);
+    if(!changed) for(unsigned i=0;i<P_COUNT;++i)
+        if(!param_kept(i) && memcmp(d+3+i*2,last+3+i*2,2)) {changed=1;break;}
+    if(!changed && e==ENGI_FM6) changed=memcmp(d+base,last+base,FM6_PACKED);
+    if(!changed) return 0;
+    if(t->eng_req!=e && set_engine_of(t,e)) return -1;
+    apply_preset_to(t,pi);
+    for(unsigned pass=0;pass<2;++pass)
+        for(unsigned i=0;i<P_COUNT;++i) if(!param_kept(i)) {
+            const param_desc_t *desc=track_desc(t,i);
+            int v=(int)(d[3+i*2] | (d[4+i*2]<<7))-8192;
+            t->p[i]=(int16_t)clamp(v,desc->min,desc->max);
+        }
+    if(e==ENGI_FM6){
+        uint8_t voice[FP_SIZE+1u];
+        fm6_unpack(d+base,voice);
+        fm6_set_patch(k,voice);
+        fm6_adopt(k);
+    }
+    return 1;
+}
+
 void skf_stop(void) {
     web_buttons(0);
     transport_req = 0;

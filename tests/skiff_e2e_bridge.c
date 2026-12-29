@@ -47,7 +47,7 @@ static int write_exact(const char *path, const void *p, size_t n) {
 int skiff_test_fixture(const char *hdr, const char *data) {
     web_nor_erase(); web_boot(); test_advance(600);
     uint8_t *slot=nor+SMP_USER_BASE;
-    if(read_exact(hdr,slot,SMP_USER_DATA)) return 1;
+    if(read_exact(hdr,slot,sizeof(smp_user_hdr_t))) { fprintf(stderr,"Invalid sample header file: %s (expected %zu bytes)\n",hdr,sizeof(smp_user_hdr_t)); return 1; }
     const smp_user_hdr_t *header=(const smp_user_hdr_t *)slot;
     if(header->magic!=SMP_USER_MAGIC || header->data_len>SMP_USER_SIZE-SMP_USER_DATA ||
        read_exact(data,slot+SMP_USER_DATA,header->data_len)) return 2;

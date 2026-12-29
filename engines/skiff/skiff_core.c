@@ -49,6 +49,12 @@ uint32_t skf_midi(uint32_t s,uint32_t a,uint32_t b) { return web_midi(s,a,b); }
 void skf_buttons(uint32_t labels) { web_buttons(labels); }
 uint32_t skf_now(void) { return web_now_ms(); }
 uint32_t skf_playing(void) { return web_playing(); }
+void skf_test_play_button(int down) { web_buttons(down ? (1u<<B_PLAY) : 0); }
+int skf_test_imported_project(void) {
+    return NTRK==6 && usr_nz[0] && song.g[G_BPM]==127 && lists.song &&
+           trk[0].step[5].n==1 && trk[0].step[5].note[0]==73 &&
+           trk[5].p[P_E0]==1 && project_used(0);
+}
 /* Test hooks: exercise mutable sequencer, parameter and flash state. */
 void skf_test_song(void) { web_test_heavy(); }
 void skf_test_tempo(uint32_t bpm) { song.g[G_BPM]=(int16_t)bpm; }

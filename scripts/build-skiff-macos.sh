@@ -60,6 +60,9 @@ if [[ "$MODE" == --install ]]; then
   fi
   rm -rf "$STAGE"
   echo "Installed. Close/reopen Logic if needed. AU validation:"
-  auval -v aumu Fm1c Jscn
+  auval -v aumu Fm1c Jscn | tee "$WORK/auval.log"
+  echo "AU output bus diagnostics:"
+  sed -n '/Output Scope Bus Configuration:/,/Bus 0, Has Channel Layouts/p' "$WORK/auval.log" | head -40
+  echo "AU validation log: $WORK/auval.log"
 fi
 echo "Build log: $WORK/build.log"

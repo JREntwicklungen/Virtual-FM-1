@@ -28,12 +28,12 @@ static const char* stateName(FeluccaEngine::Flavor f, FeluccaEngine::Release r);
 FM1Processor::FM1Processor()
     : AudioProcessor(BusesProperties().withOutput("Output / Track 1", juce::AudioChannelSet::stereo(), true)
    #if FM1_SKIFF
-        .withOutput("SKIFF Track 2", juce::AudioChannelSet::stereo(), false)
-        .withOutput("SKIFF Track 3", juce::AudioChannelSet::stereo(), false)
-        .withOutput("SKIFF Track 4", juce::AudioChannelSet::stereo(), false)
-        .withOutput("SKIFF Track 5", juce::AudioChannelSet::stereo(), false)
-        .withOutput("SKIFF Track 6", juce::AudioChannelSet::stereo(), false)
-        .withOutput("SKIFF FX", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 2", juce::AudioChannelSet::stereo(), true)
+        .withOutput("SKIFF Track 3", juce::AudioChannelSet::stereo(), true)
+        .withOutput("SKIFF Track 4", juce::AudioChannelSet::stereo(), true)
+        .withOutput("SKIFF Track 5", juce::AudioChannelSet::stereo(), true)
+        .withOutput("SKIFF Track 6", juce::AudioChannelSet::stereo(), true)
+        .withOutput("SKIFF FX", juce::AudioChannelSet::stereo(), true)
    #endif
       ),
       apvts(*this, nullptr, "params", Params::layout(felText_)),

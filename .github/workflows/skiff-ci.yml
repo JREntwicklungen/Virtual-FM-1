@@ -19,7 +19,7 @@ jobs:
       - name: Run mock regression
         run: ./skiff_pull_test
   macos-probe:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

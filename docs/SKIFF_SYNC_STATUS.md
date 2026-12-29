@@ -142,3 +142,26 @@ WebView needs an instance-bound in-memory dispatcher and a restricted port
 shim that excludes physical MIDI, OTA and device restore. Review LICENSING.md,
 LICENSES and web/FUKIAI-LICENSE.txt before embedding assets. No web assets
 were redistributed in this version.
+
+### 0.10.4 — fixed AU layout for Logic
+
+Logic now found 0.10.3, but offered Stereo, 16 x Stereo and 25 x Stereo.
+The user saw a blank plug-in window. Explicit native requests for 16 and
+25 pairs both returned -10868 (format not supported). The same binary
+created a 1180 x 830 Cocoa editor under a native test host with eight pairs.
+A writable AU ElementCount tells Logic it can change the number of buses,
+without communicating our eight-pair limit. The earlier dynamic configuration
+therefore passed valid-count tests but failed to cover Logic's actual requests.
+
+Use the same identity and eight fixed stereo pairs. JUCE enables all eight
+in AUv2. The internal routing switch still defaults to the processed master.
+The host test now checks read-only output count, rejection of 16/25, Cocoa
+editor creation, stereo-only pulls, reverse-order multi-bus pulls, 31/128/256/512
+frames and 44.1/48/96 kHz. After installation, run
+`FM1_NO_DEVICE=1 build-skiff-local/au_host` without arguments to exercise
+the registered AU; the build test otherwise loads the binary directly.
+A Cocoa view in this test does not verify its display inside Logic.
+
+Local 0.10.4 results: auval passed, the registered component reported 0xA04,
+the Cocoa editor opened at 1180 x 830, and both routing tests and processor
+state roundtrips passed. GitHub SKIFF CI run 52610448905 passed for 0.10.3.

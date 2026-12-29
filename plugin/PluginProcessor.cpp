@@ -327,18 +327,8 @@ void FM1Processor::prepareEngine() {
     params.changed = true;   // the patch again, on the freshly prepared engine
 }
 
-#if FM1_SKIFF
-bool FM1Processor::canApplyBusCountChange(bool input, bool adding, BusProperties& props) {
-    if (!AudioProcessor::canApplyBusCountChange(input, adding, props)) return false;
-    if (adding) {
-        const int index = getBusCount(false);
-        props.busName = index == 7 ? juce::String("SKIFF FX") : "SKIFF Track " + juce::String(index);
-        props.defaultLayout = juce::AudioChannelSet::stereo();
-    }
-    return true;
-}
-#endif
-
+// Keep AU ElementCount read-only. Logic offered 16 and 25 stereo pairs
+// for a writable count even when the processor capped it at eight.
 bool FM1Processor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     if (!layouts.inputBuses.isEmpty() || layouts.outputBuses.isEmpty() || layouts.outputBuses.size() > 8) return false;
     auto out = layouts.getMainOutputChannelSet();

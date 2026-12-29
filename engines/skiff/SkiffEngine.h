@@ -3,6 +3,7 @@
 #include "SkiffCore.h"
 #include "SkiffPull.h"
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <mutex>
@@ -13,6 +14,7 @@ class Engine {
     struct Free { void operator()(void* p) const { std::free(p); } };
     std::unique_ptr<void,Free> state_;
     mutable std::mutex lock_;
+    bool daw_ = false;
     void bind() const { skf_bind(state_.get()); }
     void advance(unsigned ms) {
         float l[128],r[128];
@@ -43,12 +45,36 @@ public:
         std::lock_guard<std::mutex> g(lock_);bind();
         skf_midi(p[0],n>1?p[1]:0,n>2?p[2]:0);
     }
-    void playButton(bool down) {
-        std::lock_guard<std::mutex> g(lock_);bind();skf_test_play_button(down?1:0);
+    void dawMode(bool enabled) {
+        std::lock_guard<std::mutex> g(lock_);
+        if (daw_ == enabled) return;
+        bind();
+        skf_daw_mode(enabled);
+        daw_ = enabled;
     }
-    Bytes flash() const {
-        std::lock_guard<std::mutex> g(lock_);bind();Bytes b(skf_flash_size());
-        if(!skf_copy_flash(b.data(),uint32_t(b.size()))) throw std::runtime_error("SKIFF flash copy failed");
+    void stop() {
+        std::lock_guard<std::mutex> g(lock_);bind();skf_stop();
+    }
+    void playButton(bool down) {
+        std::lock_guard<std::mutex> g(lock_);bind();if(!daw_)skf_test_play_button(down?1:0);
+    }
+    Bytes flash(bool live = true) const {
+        // A relocated instance contains self-pointers. Save and roll back at
+        // the original address, including pending pattern writes and transport.
+        Bytes backup(live ? size_t(skf_state_size()) : 0);
+        Bytes b(skf_flash_size());
+        std::lock_guard<std::mutex> g(lock_);bind();
+        if(live) {
+            std::memcpy(backup.data(), state_.get(), backup.size());
+            if(daw_) skf_daw_mode(0); else skf_stop(); // keep_all needs stopped transport
+            if(!skf_capture_live()) {
+                std::memcpy(state_.get(), backup.data(), backup.size());
+                throw std::runtime_error("SKIFF live project capture failed");
+            }
+        }
+        bool copied = skf_copy_flash(b.data(),uint32_t(b.size())) != 0;
+        if(live) std::memcpy(state_.get(), backup.data(), backup.size());
+        if(!copied) throw std::runtime_error("SKIFF flash copy failed");
         return b;
     }
     static std::shared_ptr<Engine> fromObjects(const Objects& objects) {
@@ -65,7 +91,7 @@ public:
         };
         for(auto id:expected) if(id) restore(id);
         restore(0);
-        return std::make_shared<Engine>(staging.flash());
+        return std::make_shared<Engine>(staging.flash(false));
     }
 };
 }

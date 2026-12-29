@@ -19,6 +19,7 @@
 #define SKF_SECTIONS(b,d) SKF_PRAGMA(clang section bss = b data = d)
 SKF_SECTIONS(FEL_BSS_SECTION,FEL_DATA_SECTION)
 #include "web/emu/felucca_web.c"
+#include "SkiffExport.inc"
 
 /* Keep the ABI small; no upstream pointers survive a call except the
  * caller-owned instance block. All calls require a bound instance. */
@@ -28,12 +29,65 @@ int skf_boot_flash(const uint8_t *p,uint32_t n) {
     if(!p || n!=web_nor_size() || web_booted) return 0;
     memcpy(web_nor(),p,n);
     web_boot();
+    /* The hardware's RESTORE LAST preference must not suppress a DAW session. */
+    if (ui_prefs & PREF_RESTORE_OFF) {
+        ui_prefs &= ~PREF_RESTORE_OFF;
+        int restored = autosave_boot(1);
+        ui_prefs |= PREF_RESTORE_OFF;
+        if (!restored) return 0;
+    }
     return 1;
 }
 int skf_copy_flash(uint8_t *p,uint32_t n) {
     if(!p || n!=web_nor_size()) return 0;
     memcpy(p,web_nor(),n);
     return 1;
+}
+/* Called on a transactionally backed-up instance. keep_all also commits
+ * dirty patterns, which are external to the packed project. */
+int skf_capture_live(void) {
+    if (keep_all()) return 0;
+    sks_t settings = persist_saved;
+    settings_export(&settings);
+    if (st_save(OBJ_SETTINGS, &settings, sizeof settings)) return 0;
+    project_capture(&proj_scratch);
+    ++proj_wire_gen;
+    return proj_pack2(&proj_wire, &proj_scratch, PROJ_SKF) &&
+           !st_save(OBJ_AUTOSAVE, &proj_wire, PROJ_SKF->size);
+}
+
+static uint8_t host_channels[NTRK], host_auto, host_remote;
+static int16_t host_route;
+static int host_daw;
+void skf_stop(void) {
+    web_buttons(0);
+    transport_req = 0;
+    seq_stop();
+    mi_r = mi_w;
+    panic_req = (1u << NTRK) - 1u;
+    for (unsigned ch=0; ch<NTRK; ++ch) {
+        midi_channel_t *c = midi_channel(ch);
+        c->pedal = c->wheel = 0;
+        c->bend = 0;
+        midi_expression(&trk[ch], c);
+    }
+}
+/* Temporarily override hardware channel remaps, auto-channel and remote
+ * control. Native MIDI, note ownership, sustain and modulation remain intact. */
+void skf_daw_mode(int enabled) {
+    if (!!enabled == host_daw) return;
+    skf_stop();
+    if (enabled) {
+        host_route = song.g[G_ROUTE];
+        host_auto = favorites.factory[1][1] & 31u;
+        host_remote = favorites.factory[15][5] & 248u;
+        for (unsigned i=0;i<NTRK;++i) host_channels[i] = ui_mch(i);
+    }
+    host_daw = !!enabled;
+    song.g[G_ROUTE] = enabled ? 0 : host_route;
+    favorites.factory[1][1] = (favorites.factory[1][1] & 224u) | (enabled ? 0 : host_auto);
+    favorites.factory[15][5] = (favorites.factory[15][5] & 7u) | (enabled ? 0 : host_remote);
+    for (unsigned i=0;i<NTRK;++i) ui_mch(i) = enabled ? 0 : host_channels[i];
 }
 uint32_t skf_rate(void) { return web_sample_rate(); }
 void skf_render(float *l,float *r,uint32_t n) {
@@ -75,6 +129,17 @@ int skf_restore_object(uint32_t id,const uint8_t *p,uint32_t n) {
     return web_restore_object(id,n);
 }
 /* Test hooks: exercise mutable sequencer, parameter and flash state. */
+uint32_t skf_test_midi_owners(unsigned track) {
+    return track < NTRK ? midi_owners[track] : 0;
+}
+void skf_test_remap(void) {
+    song.g[G_ROUTE] = 1;
+    favorites.factory[1][1] = 1;
+    for (unsigned i=0;i<NTRK;++i) ui_mch(i) = 2;
+}
+int skf_test_remapped(void) {
+    return song.g[G_ROUTE] == 1 && (favorites.factory[1][1] & 31u) == 1 && ui_mch(0) == 2;
+}
 void skf_test_song(void) { web_test_heavy(); }
 void skf_test_tempo(uint32_t bpm) { song.g[G_BPM]=(int16_t)bpm; }
 uint32_t skf_test_get_tempo(void) { return (uint32_t)song.g[G_BPM]; }

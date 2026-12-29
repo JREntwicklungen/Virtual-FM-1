@@ -36,6 +36,11 @@ public:
     // ---- AudioProcessor ------------------------------------------------------
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
+   #if FM1_SKIFF
+    bool canAddBus(bool input) const override { return !input && getBusCount(false) < 7; }
+    bool canRemoveBus(bool input) const override { return !input && getBusCount(false) > 1; }
+    bool canApplyBusCountChange(bool input, bool adding, BusProperties& props) override;
+   #endif
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 

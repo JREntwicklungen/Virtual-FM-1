@@ -28,12 +28,12 @@ static const char* stateName(FeluccaEngine::Flavor f, FeluccaEngine::Release r);
 FM1Processor::FM1Processor()
     : AudioProcessor(BusesProperties().withOutput("Output / Track 1", juce::AudioChannelSet::stereo(), true)
    #if FM1_SKIFF
-        .withOutput("SKIFF Track 2", juce::AudioChannelSet::stereo(), true)
-        .withOutput("SKIFF Track 3", juce::AudioChannelSet::stereo(), true)
-        .withOutput("SKIFF Track 4", juce::AudioChannelSet::stereo(), true)
-        .withOutput("SKIFF Track 5", juce::AudioChannelSet::stereo(), true)
-        .withOutput("SKIFF Track 6", juce::AudioChannelSet::stereo(), true)
-        .withOutput("SKIFF FX", juce::AudioChannelSet::stereo(), true)
+        .withOutput("SKIFF Track 2", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 3", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 4", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 5", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF Track 6", juce::AudioChannelSet::stereo(), false)
+        .withOutput("SKIFF FX", juce::AudioChannelSet::stereo(), false)
    #endif
       ),
       apvts(*this, nullptr, "params", Params::layout(felText_)),
@@ -326,7 +326,20 @@ void FM1Processor::prepareEngine() {
     params.changed = true;   // the patch again, on the freshly prepared engine
 }
 
+#if FM1_SKIFF
+bool FM1Processor::canApplyBusCountChange(bool input, bool adding, BusProperties& props) {
+    if (!AudioProcessor::canApplyBusCountChange(input, adding, props)) return false;
+    if (adding) {
+        const int index = getBusCount(false);
+        props.busName = index == 6 ? juce::String("SKIFF FX") : "SKIFF Track " + juce::String(index + 1);
+        props.defaultLayout = juce::AudioChannelSet::stereo();
+    }
+    return true;
+}
+#endif
+
 bool FM1Processor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+    if (!layouts.inputBuses.isEmpty() || layouts.outputBuses.isEmpty() || layouts.outputBuses.size() > 7) return false;
     auto out = layouts.getMainOutputChannelSet();
     if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo()) return false;
    #if FM1_SKIFF
@@ -1434,10 +1447,12 @@ void FM1Processor::renderSkiff(juce::AudioBuffer<float>& all,juce::MidiBuffer& m
         // Keep tracks whose aux is disabled audible on the main bus.
         // With all seven buses enabled the main bus is strictly Track 1.
         for(int b=0;b<7;++b){
-            auto dst=getBusBuffer(all,false,b);
-            if(b==0 || dst.getNumChannels()!=2){
+            if(b==0 || b>=getBusCount(false) || getChannelCountOfBus(false,b)!=2){
                 for(int c=0;c<2;++c) main.addFrom(c,0,stems,b*2+c,0,n);
-            }else for(int c=0;c<2;++c)dst.copyFrom(c,0,stems,b*2+c,0,n);
+            }else{
+                auto dst=getBusBuffer(all,false,b);
+                for(int c=0;c<2;++c)dst.copyFrom(c,0,stems,b*2+c,0,n);
+            }
         }
     }
     midi.clear();

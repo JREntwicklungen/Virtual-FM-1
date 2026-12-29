@@ -47,3 +47,37 @@ Run 52587436602 passed: max/RMS audio error zero with host logical sample addres
 
 ### Experimental Multi-Out
 Host-only patch captures six dry stereo track contributions and the shared wet chorus/delay/reverb, before the master knob, limiter, DC/speaker EQ and global performance processing. Single stereo bus continues to output the original processed master. When any aux is active, main carries track 1 plus unassigned/disabled buses; enabling every aux gives 14 distinct channels. Other firmware choices render only to the main bus. The same native render advances every stem, and each channel has independent rate conversion. No hardware firmware change. Global master/performance processing cannot be reconstructed by summing these stems. Linux tests exercise master equivalence and audible stems; actual AU bus negotiation and Logic aux routing require a Mac test.
+
+### macOS AU 0.10.2 – host-selectable output count
+
+The previous auval.log named 0.10.0. A fresh validation of installed 0.10.1
+passed with seven stereo outputs and [0, 2]. In the vendored JUCE
+juce_AU_Shared.h, getAUChannelInfo probes the main pair (bus index 0).
+juce_audio_plugin_client_AU_1.mm calls enableAllBuses during construction.
+The output ElementCount property describes the number of buses separately.
+Changing only the constructor defaults therefore does not control AU discovery.
+
+Like examples/Plugins/MultiOutSynthPluginDemo.h, start with optional auxes
+and allow the host to add/remove outputs. Keep one mandatory main and cap
+the total at seven. Recreated buses recover their SKIFF names. A host that
+keeps all buses enabled receives split stems even if its mixer hides auxes.
+
+After the macOS Release build with Unix Makefiles, run
+`bash scripts/test-skiff-au.sh`. The process-local SkT7 registration loads
+the built AU directly. A second link substitutes deterministic tones for
+the engine in a generated processor copy and exercises the multi-out routing
+with reverse-order pulls. The single-output tone case uses a synthetic sum,
+not the processed SKIFF master. No test component is installed.
+
+Logic acceptance test: open a fresh project, check Bockage > Virtual FM-1
+for stereo and multi-output variants. Import a known backup in SKIFF mode.
+Check the full master in stereo. In multi-output mode add six aux strips,
+solo tracks 1–6 individually and verify shared wet FX on pair 13–14.
+Save and reopen with hardware disconnected. Native AU tests cannot confirm
+Logic menu visibility or the state restored by Logic.
+
+Local arm64 results: Release AU and fm1_probe built. Both the installed
+binary and the tone harness passed 7 → 1 → 3 → 7. All 14 tone channels
+matched within 1e-5. Immediately after replacement auval still reported
+0.10.1, then passed with 0.10.2 (0xA02). Installation now checks the
+reported version and retries. Logic visibility remains unverified.

@@ -60,7 +60,22 @@ if [[ "$MODE" == --install ]]; then
   fi
   rm -rf "$STAGE"
   echo "Installed. Close/reopen Logic if needed. AU validation:"
-  auval -v aumu Fm1c Jscn | tee "$WORK/auval.log"
+  expected="$(plutil -extract CFBundleShortVersionString raw "$AU/Contents/Info.plist")"
+  # The AU registrar can briefly return the previous version after replacement.
+  for attempt in 1 2 3 4 5; do
+    if FM1_NO_DEVICE=1 auval -v aumu Fm1c Jscn > "$WORK/auval.log" 2>&1 &&
+       grep -Fq "Component Version: $expected (" "$WORK/auval.log" &&
+       grep -Fq "AU VALIDATION SUCCEEDED" "$WORK/auval.log"; then
+      break
+    fi
+    if [[ "$attempt" == 5 ]]; then
+      cat "$WORK/auval.log"
+      echo "Could not validate installed AU $expected" >&2
+      exit 1
+    fi
+    sleep 3
+  done
+  cat "$WORK/auval.log"
   echo "AU output bus diagnostics:"
   sed -n '/Output Scope Bus Configuration:/,/Bus 0, Has Channel Layouts/p' "$WORK/auval.log" | head -40
   echo "AU validation log: $WORK/auval.log"

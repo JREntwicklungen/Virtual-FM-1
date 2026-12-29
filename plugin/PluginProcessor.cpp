@@ -280,6 +280,9 @@ void FM1Processor::writeDiagnostics() {
 }
 
 FM1Processor::~FM1Processor() {
+   #if FM1_SKIFF
+    skiffFollow.stop();
+   #endif
     background_.stopTimer();
     if (libraryDirty_) saveLibrary();
     stopTimer();
@@ -951,6 +954,7 @@ void FM1Processor::setStateInformation(const void* data, int size) {
    #endif
    #if FM1_SKIFF
     {
+        skiffFollow.stop();
         skiffDaw = bool(skiffTree.getProperty("dawMidi",false));
         skiffSplit = bool(skiffTree.getProperty("split",false));
         {std::lock_guard<std::mutex> g(felStateLock_);skiffSaved_=flash;}
@@ -1473,6 +1477,7 @@ void FM1Processor::routeSkiff(juce::AudioBuffer<float>& all,const juce::AudioBuf
 
 bool FM1Processor::installSkiff(std::shared_ptr<skiff::Engine> next){
     if(!next || firmwareId()!="skiff") return false;
+    skiffFollow.stop();
     {
         const juce::ScopedLock g(getCallbackLock());
         prepareFelucca();
@@ -2057,6 +2062,7 @@ void FM1Processor::setFirmware(const juce::String& id) {
         try {
             auto old=std::atomic_load(&skiff_);
             if(!want && old){
+                skiffFollow.stop();
                 auto saved=old->flash();
                 {std::lock_guard<std::mutex> g(felStateLock_);skiffSaved_=std::move(saved);}
                 suspendProcessing(true);

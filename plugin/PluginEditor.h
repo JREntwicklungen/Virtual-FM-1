@@ -44,7 +44,7 @@ private:
    #if FM1_SKIFF
     juce::TextButton skiffImport_{"Import SKIFF backup..."},skiffPlay_{"Play / Stop"};
     juce::Label skiffHelp_;
-    SkiffUsb skiffUsb_;
+    SkiffUsb skiffUsb_{proc_};
     SkiffOptions skiffOptions_{proc_};
     std::unique_ptr<juce::FileChooser> skiffChooser_;
    #endif

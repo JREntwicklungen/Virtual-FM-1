@@ -165,3 +165,43 @@ A Cocoa view in this test does not verify its display inside Logic.
 Local 0.10.4 results: auval passed, the registered component reported 0xA04,
 the Cocoa editor opened at 1180 x 830, and both routing tests and processor
 state roundtrips passed. GitHub SKIFF CI run 52610448905 passed for 0.10.3.
+
+### 0.10.5 — Follow Hardware and automatic MIDI selection
+
+When there is one matching FM-1 input/output name pair, the SKIFF panel
+selects it and collapses both menus. MIDI ports... exposes the selectors.
+Ambiguous names require a manual choice. Import checks INFO itself, so Test
+connection is optional. No import is triggered by discovery or follow.
+
+Click Follow Hardware in the instance that should receive changes. Wait for
+Following track, then turn PRESETS. Each part's initial sound is a baseline.
+A change to the selected track loads its sound into the corresponding part
+of this instance, leaving the sequence and mixer in place. Switching tracks
+alone does not copy an unchanged sound. Stop Following keeps the latest
+sound. Closing the editor stops follow by default and retains the latest sound.
+Enable Keep following when closed to keep polling until Stop Following.
+This opt-in belongs to the running instance and is never saved in a project.
+Switching firmware, replacing/restoring the project or losing the connection
+ends follow. Project restore never automatically takes over a device.
+One instance per plug-in process can follow. Separate AU host processes do
+not share that guard.
+
+Follow only sends INFO, empty TRACK, TRACK_DUMP and track FM6_GET queries.
+No LIST, writes, WATCH or transport commands. The selected sound is polled
+about every 120 ms plus USB latency. Intermediate changes can be skipped.
+The current implementation expects SKIFF 2.8's 148 parameters. It mirrors
+sample selection, not sample bytes. Import the project first for matching
+user sample slots. Custom DRUM-X lane edits require a fresh import. Native
+preset loading may release sounding notes. This mode does not route MIDI
+notes or automatically change the Internal Sequencer / DAW MIDI setting.
+
+Local read-only check on LOOM-8 FM-1 (FELUCCA v2.8): retrieved six sounds
+including a 128-byte FM6 patch, rejected truncated data, ignored level-only
+changes, verified independent engines and denied a second follower. Run
+`bash scripts/test-skiff-follow.sh INPUT_ID OUTPUT_ID` after building the AU
+and probe. The physical PRESETS knob and audible result in Logic require
+a hands-on check.
+
+The test editor auto-selected LOOM-8 FM-1 and verified both close behaviours
+with a physical device (`FM1_CHECK_FOLLOW=1 bash scripts/test-skiff-au.sh`).
+The installed AU passed auval, Cocoa view and eight-bus rendering tests.

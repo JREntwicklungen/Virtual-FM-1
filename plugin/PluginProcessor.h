@@ -23,6 +23,7 @@
 #endif
 #if FM1_SKIFF
  #include "SkiffEngine.h"
+ #include "SkiffFollow.h"
 #endif
 #include "Params.h"
 #include "Sequencer.h"
@@ -112,6 +113,7 @@ public:
     juce::String firmwareId() const;
     void setFirmware(const juce::String& id);           // message thread
    #if FM1_SKIFF
+    SkiffFollow skiffFollow;
     bool installSkiff(std::shared_ptr<skiff::Engine>);
     std::shared_ptr<skiff::Engine> currentSkiff() const { return std::atomic_load(&skiff_); }
     std::atomic<bool> skiffDaw{false}, skiffSplit{false};

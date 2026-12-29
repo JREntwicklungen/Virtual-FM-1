@@ -71,6 +71,13 @@ jobs:
           ./skiff_e2e render imported.flash imported.f32
           cmp source.f32 imported.f32
           sha256sum source.f32 imported.f32
+      - name: Build isolated SKIFF native core (experimental)
+        run: |
+          mkdir -p skiff-source/build/isolated
+          clang --version
+          python3 engines/felucca/fel_state_build.py --cc clang --src engines/skiff/skiff_core.c --out skiff-source/build/isolated/core.o --prefix skf_ --work skiff-source/build/isolated --pic --flag=-ffp-contract=off '-DFEL_BSS_SECTION="felbss"' '-DFEL_DATA_SECTION="feldata"' -Iskiff-source -Iskiff-source/build/gen -Iskiff-source/firmware/src
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/skiff_isolation_test.cpp skiff-source/build/isolated/core.o -pthread -lm -o skiff-source/build/isolated/test
+          skiff-source/build/isolated/test
   macos-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15

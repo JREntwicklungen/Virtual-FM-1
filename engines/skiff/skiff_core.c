@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Native SKIFF core isolation experiment, using the existing Virtual FM-1
+ * Clang IR state relocation. The pinned upstream firmware is unmodified.
+ * Not yet linked into the JUCE plugin.
+ */
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <unistd.h>
+#include <sys/wait.h>
+#include <time.h>
+#if !defined(__clang__) || !defined(FEL_BSS_SECTION) || !defined(FEL_DATA_SECTION)
+#error "Build through fel_state_build.py"
+#endif
+#define SKF_PRAGMA(x) _Pragma(#x)
+#define SKF_SECTIONS(b,d) SKF_PRAGMA(clang section bss = b data = d)
+SKF_SECTIONS(FEL_BSS_SECTION,FEL_DATA_SECTION)
+#include "web/emu/felucca_web.c"
+
+/* Keep the ABI small; no upstream pointers survive a call except the
+ * caller-owned instance block. All calls require a bound instance. */
+void skf_boot_empty(void) { web_nor_erase(); web_boot(); }
+uint32_t skf_flash_size(void) { return web_nor_size(); }
+int skf_boot_flash(const uint8_t *p,uint32_t n) {
+    if(!p || n!=web_nor_size() || web_booted) return 0;
+    memcpy(web_nor(),p,n);
+    web_boot();
+    return 1;
+}
+int skf_copy_flash(uint8_t *p,uint32_t n) {
+    if(!p || n!=web_nor_size()) return 0;
+    memcpy(p,web_nor(),n);
+    return 1;
+}
+uint32_t skf_rate(void) { return web_sample_rate(); }
+void skf_render(float *l,float *r,uint32_t n) {
+    while(n) {
+        uint32_t k=n>1024u?1024u:n;
+        web_render(k);
+        memcpy(l,web_out_l(),k*sizeof(float));
+        memcpy(r,web_out_r(),k*sizeof(float));
+        l+=k; r+=k; n-=k;
+    }
+}
+uint32_t skf_midi(uint32_t s,uint32_t a,uint32_t b) { return web_midi(s,a,b); }
+void skf_buttons(uint32_t labels) { web_buttons(labels); }
+uint32_t skf_now(void) { return web_now_ms(); }
+uint32_t skf_playing(void) { return web_playing(); }
+/* Test hooks: exercise mutable sequencer, parameter and flash state. */
+void skf_test_song(void) { web_test_heavy(); }
+void skf_test_tempo(uint32_t bpm) { song.g[G_BPM]=(int16_t)bpm; }
+uint32_t skf_test_get_tempo(void) { return (uint32_t)song.g[G_BPM]; }
+void skf_test_flash_byte(uint32_t value) { nor[sizeof nor-1]=(uint8_t)value; }
+uint32_t skf_test_get_flash_byte(void) { return nor[sizeof nor-1]; }
+#pragma clang section bss="" data=""

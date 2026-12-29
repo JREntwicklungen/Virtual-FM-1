@@ -3,6 +3,11 @@ on:
   push:
     branches: ['feature/skiff-engine']
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Build native macOS probe
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -18,7 +23,39 @@ jobs:
         run: c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/skiff_pull_test.cpp -o skiff_pull_test
       - name: Run mock regression
         run: ./skiff_pull_test
+  native-skiff-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: JREntwicklungen/skiff
+          ref: 8df2d05dd7ded400a22a272ad514db3619814a8b
+          path: skiff-source
+          persist-credentials: false
+      - name: Install host generator dependencies
+        run: python3 -m pip install --break-system-packages pillow fonttools numpy scipy
+      - name: Generate firmware assets without hardware toolchain
+        working-directory: skiff-source
+        run: python3 -c 'from tools.build import generate; generate()'
+      - name: Build native reference engine and six-track persistence test
+        working-directory: skiff-source
+        run: |
+          mkdir -p build/host
+          cc -O2 -ffp-contract=off -w -Ibuild/gen -Ifirmware/src -o build/host/native_check web/emu/native_check.c -lm
+          cc -O2 -ffp-contract=off -w -Ibuild/gen -Ifirmware/src -o build/host/song_check web/emu/song_check.c -lm
+          cc -O2 -w -Ibuild/gen -Ifirmware/src -o build/host/backup_test tests/backup_test.c -lm
+      - name: Run reference tests and render
+        working-directory: skiff-source
+        run: |
+          build/host/backup_test
+          build/host/song_check a build/host/song.flash
+          build/host/song_check b build/host/song.flash
+          build/host/native_check build/host/reference.f32
+          python3 -c 'import array, math; a=array.array("f"); a.frombytes(open("build/host/reference.f32","rb").read()); assert len(a)==176400 and all(map(math.isfinite,a)) and max(map(abs,a))>0.0001'
   macos-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15
     timeout-minutes: 45
     steps:

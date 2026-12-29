@@ -19,3 +19,9 @@ ctest --test-dir build -C Release -R skiff_pull_test --output-on-failure
 find build -type f -name fm1_probe
 ```
 Run the found executable with skiff-info (no IDs) to list port identifiers, then skiff-info INPUT_ID OUTPUT_ID, then optionally skiff-pull INPUT_ID OUTPUT_ID capture.json --allow-capture after stopping playback. Never run on another firmware. No engine import yet.
+
+## Milestone 3 — native reference before plugin port
+Pinned SKIFF source commit 8df2d05dd7ded400a22a272ad514db3619814a8b (tree ad90788178cbb71516707fbf5d0dd1a7c7e9c76e).
+The upstream browser core is also native C, not dependent on Emscripten for native compilation. web/emu/native_check.c and song_check.c already compile it directly. The new Linux CI job builds these and backup_test.c, checks six-track song persistence across separate processes, and checks a non-silent finite stereo render. This is a reference baseline, not a Virtual FM-1 engine port. Generator dependencies and build results still need CI verification.
+web/emu/felucca_web.c:486–527 exposes simulated NOR, boot, staging buffer and web_restore_object for all 29 backup IDs including raw samples; it restores into NOR and requires a fresh instance to boot from that NOR. This is preferable to interpreting binary project formats independently. Existing Virtual FM-1 engines use Clang fel_state.py to isolate mutable globals; SKIFF's web core currently uses process-global state, so native plugin integration requires isolation and real-time-safe scheduling. CAST is event replay, not required for initial backup import, and its firmware has a restart path; do not activate it automatically.
+macOS CI is now opt-in via workflow_dispatch input macos; automatic pushes run Linux only. GitHub may require a workflow on the default branch for manual dispatch; until then the macOS job can be re-enabled by a branch commit. No main-branch change.

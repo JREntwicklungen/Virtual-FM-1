@@ -16,6 +16,7 @@ const std::vector<FirmwareChoice>& firmwareChoices() {
         {"melodee_110", "Melodee", false, false},   // 1.1.0, kept for the projects made with it (engines/melodee110)
         {"fm1open", "FM1 Open", false, false},      // M-VAVE's own (engines/fm1open): plays; pulls from and sends to a device (no Live)
         {"choralroot", "ChoralRoot", false, false},   // Quixotic7's (engines/choralroot): plays; its backup syncs
+        {"skiff", "SKIFF (experimental)", false, false},
     };
     return choices;
 }
@@ -245,6 +246,8 @@ const std::vector<KnownVersion>& knownVersions(const std::string& firmwareId) {
         {920, "0.24-beta1", Support::Older, "synced as 0.23 (the same backup), not tried on an FM-1; its Key Touch Vel + Poly AT reads as Fixed in the plugin"},
     };
     if (firmwareId == "choralroot") return choralroot;
+    static const std::vector<KnownVersion> skiff = {{0, "host preview", Support::Older, "Offline import and playback only"}};
+    if (firmwareId == "skiff") return skiff;
     // a release kept beside it: the one it plays (a synth on it is synced with)
     if (const auto* k = keptRelease(firmwareId)) {
         static const std::vector<std::vector<KnownVersion>> lists = [] {   // (one each, in keptReleases' order)

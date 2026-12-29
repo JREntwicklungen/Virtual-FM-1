@@ -37,6 +37,11 @@ private:
     IconButton audioSettings_{"Audio/MIDI", IconButton::Icon::Settings};   // the app only (in a host, the host chooses): for every firmware
     void showAudioSettings();
     juce::Label unsupported_;
+   #if FM1_SKIFF
+    juce::TextButton skiffImport_{"Import SKIFF backup..."},skiffPlay_{"Play / Stop"};
+    juce::Label skiffHelp_;
+    std::unique_ptr<juce::FileChooser> skiffChooser_;
+   #endif
    #if FM1_FELUCCA
     std::unique_ptr<FeluccaPanel> felucca_;   // while set to Felucca or SLOOP
     juce::String feluccaFor_;                 // which of them it was built for

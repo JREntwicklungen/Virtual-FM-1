@@ -21,6 +21,9 @@
  #include "FeluccaDevice.h"
  #include "FeluccaSeq.h"
 #endif
+#if FM1_SKIFF
+ #include "SkiffEngine.h"
+#endif
 #include "Params.h"
 #include "Sequencer.h"
 #include "Settings.h"
@@ -108,6 +111,10 @@ public:
     // shows, and the only firmware it syncs with. Saved with the project.
     juce::String firmwareId() const;
     void setFirmware(const juce::String& id);           // message thread
+   #if FM1_SKIFF
+    bool importSkiff(const juce::File& file);
+    void skiffPlayButton(bool down);
+   #endif
     bool emulates() const;                               // false: the plugin cannot play this firmware yet
    #if FM1_FELUCCA
     // While set to Felucca (null if no copy was free). Shared: a caller holding it keeps the
@@ -233,6 +240,11 @@ public:
     bool popNoteOn(NoteEvent& e);
 
 private:
+   #if FM1_SKIFF
+    std::shared_ptr<skiff::Engine> skiff_;
+    skiff::Bytes skiffSaved_;
+    void renderSkiff(juce::AudioBuffer<float>&,juce::MidiBuffer&);
+   #endif
     std::atomic<int> firmwareIndex_{1};               // into fm1::firmwareChoices()
    #if FM1_FELUCCA
     std::shared_ptr<FeluccaEngine> felucca_;          // swapped with the audio callback held off

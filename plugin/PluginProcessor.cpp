@@ -281,6 +281,9 @@ void FM1Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     hostBlock_ = std::max(1, samplesPerBlock);
    #if FM1_FELUCCA
     if (felucca_ || fm1open_) prepareFelucca();
+   #if FM1_SKIFF
+    if (skiff_) prepareFelucca();
+   #endif
    #endif
     keyboardMidi.reset(sampleRate);
     sequencer.prepare(sampleRate);
@@ -367,6 +370,13 @@ void FM1Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuff
         return;
     }
 
+   #if FM1_SKIFF
+    if (firmwareId()=="skiff") {
+        keyboardMidi.removeNextBlockOfMessages(midi,numSamples);
+        renderSkiff(buffer,midi);
+        return;
+    }
+   #endif
     if (params.changed.exchange(false)) applyParamsToEngine();
     for (int i = 0; i < 6; ++i) synth_.setOperatorEnabled(i, opEnabled[size_t(i)].load());
     synth_.setPitchBendRange(bendUp_.load(), bendDown_.load());
@@ -661,6 +671,18 @@ void FM1Processor::getStateInformation(juce::MemoryBlock& dest) {
         }
     }
    #endif
+   #if FM1_SKIFF
+    {
+        skiff::Bytes flash;
+        if(auto f=std::atomic_load(&skiff_))flash=f->flash();
+        else{std::lock_guard<std::mutex> g(felStateLock_);flash=skiffSaved_;}
+        if(!flash.empty()){
+            juce::ValueTree t("Skiff");
+            t.setProperty("flash",juce::MemoryBlock(flash.data(),flash.size()).toBase64Encoding(),nullptr);
+            v.addChild(t,-1,nullptr);
+        }
+    }
+   #endif
     v.setProperty("fxChannel", channels.fx, nullptr);
     v.setProperty("midiIn", link.ports().inputId, nullptr);
     v.setProperty("midiOut", link.ports().outputId, nullptr);
@@ -883,6 +905,26 @@ void FM1Processor::setStateInformation(const void* data, int size) {
         }
     }
    #endif
+   #if FM1_SKIFF
+    {
+        const auto t=v.getChildWithName("Skiff");
+        juce::MemoryBlock raw;
+        skiff::Bytes flash;
+        if(t.isValid() && raw.fromBase64Encoding(t.getProperty("flash").toString()) && raw.getSize()==0x100000){
+            const auto* data0=static_cast<const uint8_t*>(raw.getData());
+            flash.assign(data0,data0+raw.getSize());
+        }
+        {std::lock_guard<std::mutex> g(felStateLock_);skiffSaved_=flash;}
+        if(firmwareId()=="skiff"){
+            try{
+                auto next=std::make_shared<skiff::Engine>(flash);
+                suspendProcessing(true);
+                {const juce::ScopedLock g(getCallbackLock());std::atomic_store(&skiff_,next);prepareFelucca();}
+                suspendProcessing(false);
+            }catch(const std::exception& e){suspendProcessing(false);status("SKIFF state restore failed: "+juce::String(e.what()));}
+        }
+    }
+   #endif
     // the ports it was connected to: the app connects to them again; a plugin only when asked
     // (several instances in a project would each take the synth)
     juce::String in = v.getProperty("midiIn").toString(), out = v.getProperty("midiOut").toString();
@@ -894,6 +936,7 @@ void FM1Processor::setStateInformation(const void* data, int size) {
 bool FM1Processor::connect(const juce::String& inputId, const juce::String& outputId, bool quiet) {
     // tests that load the plugin must not talk to a real FM-1 that happens to be plugged in
     if (juce::SystemStats::getEnvironmentVariable("FM1_NO_DEVICE", {}).isNotEmpty()) return false;
+    if(firmwareId()=="skiff"){status("SKIFF preview: use explicit offline archive import; device sync is disabled.");return false;}
     restarting_ = false;
     bool ok = link.open(inputId, outputId);
     if (ok) { autoConnect_ = true; session.identify(); }
@@ -1102,6 +1145,9 @@ void FM1Processor::revertSettingsToDefault() { setSettings(defaultSettings()); }
 juce::String FM1Processor::firmwareId() const { return fm1::firmwareChoices()[size_t(firmwareIndex_.load())].id; }
 
 bool FM1Processor::emulates() const {
+   #if FM1_SKIFF
+    if (firmwareId()=="skiff") return bool(std::atomic_load(&skiff_));
+   #endif
    #if FM1_FELUCCA
     if (fm1::isFeluccaFamily(fm1::firmwareChoices()[size_t(firmwareIndex_.load())].id)) return felucca_ != nullptr;
     if (std::string(fm1::firmwareChoices()[size_t(firmwareIndex_.load())].id) == "fm1open") return fm1open_ != nullptr;
@@ -1319,6 +1365,69 @@ bool FM1Processor::applyFeluccaState(FeluccaEngine& f, const juce::ValueTree& t,
     }
     return false;
 }
+
+#if FM1_SKIFF
+void FM1Processor::renderSkiff(juce::AudioBuffer<float>& buffer,juce::MidiBuffer& midi) {
+    auto f=std::atomic_load(&skiff_);
+    const int n=buffer.getNumSamples(), chans=buffer.getNumChannels();
+    if(!f || n<=0 || chans==0){midi.clear();return;}
+    const int need=felConvert_?felL_.inputNeeded(n):n;
+    if(need>felBuf_.getNumSamples()){midi.clear();return;} // do not allocate in callback
+    float* l=felBuf_.getWritePointer(0);float* r=felBuf_.getWritePointer(1);
+    int p0=0;
+    for(const auto meta:midi){
+        const auto m=meta.getMessage();
+        int at=felConvert_?int(juce::int64(meta.samplePosition)*need/n):meta.samplePosition;
+        at=juce::jlimit(0,need,at);
+        if(at>p0){f->render(l+p0,r+p0,unsigned(at-p0));p0=at;}
+        f->midi(m.getRawData(),m.getRawDataSize());
+    }
+    if(p0<need)f->render(l+p0,r+p0,unsigned(need-p0));
+    if(felConvert_){
+        felL_.process(l,need,buffer.getWritePointer(0),n);
+        if(chans>1)felR_.process(r,need,buffer.getWritePointer(1),n);
+        else if(mono_.getNumSamples()>=n){felR_.process(r,need,mono_.getWritePointer(0),n);buffer.addFrom(0,0,mono_,0,0,n);buffer.applyGain(0.5f);}
+    }else{
+        buffer.copyFrom(0,0,l,n);
+        if(chans>1)buffer.copyFrom(1,0,r,n);
+        else{buffer.addFrom(0,0,r,n);buffer.applyGain(0.5f);}
+    }
+    midi.clear();
+}
+void FM1Processor::skiffPlayButton(bool down){
+    if(auto f=std::atomic_load(&skiff_))f->playButton(down);
+}
+bool FM1Processor::importSkiff(const juce::File& file){
+    try{
+        if(firmwareId()!="skiff" || !file.existsAsFile() || file.getSize()>1024*1024)
+            throw std::runtime_error("invalid SKIFF archive file");
+        const auto root=juce::JSON::parse(file);
+        if(root.getProperty("format",{}).toString()!="felucca-backup" || int(root.getProperty("version",0))!=1)
+            throw std::runtime_error("unsupported archive");
+        auto entries=root.getProperty("objects",{});
+        auto* a=entries.getArray();
+        if(!a || a->size()!=29)throw std::runtime_error("expected 29 snapshot objects");
+        skiff::Objects objects;
+        for(const auto& item:*a){
+            int id=int(item.getProperty("id",-1)),size=int(item.getProperty("size",-1));
+            if(size<0 || size>(id>=32?81920:3840))throw std::runtime_error("invalid object length");
+            juce::MemoryOutputStream decoded;
+            if(!juce::Base64::convertFromBase64(decoded,item.getProperty("data",{}).toString()) || decoded.getDataSize()!=size_t(size))
+                throw std::runtime_error("invalid object data");
+            skiff::Bytes b(size_t(size),0);
+            if(size)std::memcpy(b.data(),decoded.getData(),size_t(size));
+            if(skiff::crc(b)!=uint32_t(juce::int64(item.getProperty("crc",-1))) || !objects.emplace(id,std::move(b)).second)
+                throw std::runtime_error("CRC or duplicate object");
+        }
+        auto next=skiff::Engine::fromObjects(objects);
+        suspendProcessing(true);
+        {const juce::ScopedLock g(getCallbackLock());std::atomic_store(&skiff_,next);prepareFelucca();}
+        suspendProcessing(false);
+        status("SKIFF archive loaded into this instance.");
+        return true;
+    }catch(const std::exception& e){status("SKIFF import failed: "+juce::String(e.what()));return false;}
+}
+#endif
 
 // ---- syncing with an FM-1 running Felucca ----
 
@@ -1856,6 +1965,28 @@ void FM1Processor::setFirmware(const juce::String& id) {
                 suspendProcessing(false);
             }
         }
+    }
+   #endif
+   #if FM1_SKIFF
+    {
+        const bool want=std::string(choices[size_t(index)].id)=="skiff";
+        try {
+            auto old=std::atomic_load(&skiff_);
+            if(!want && old){
+                auto saved=old->flash();
+                {std::lock_guard<std::mutex> g(felStateLock_);skiffSaved_=std::move(saved);}
+                suspendProcessing(true);
+                {const juce::ScopedLock g(getCallbackLock());std::atomic_store(&skiff_,std::shared_ptr<skiff::Engine>{});if(prepared_)prepareEngine();}
+                suspendProcessing(false);
+            }else if(want && !old){
+                skiff::Bytes saved;
+                {std::lock_guard<std::mutex> g(felStateLock_);saved=skiffSaved_;}
+                auto next=std::make_shared<skiff::Engine>(saved);
+                suspendProcessing(true);
+                {const juce::ScopedLock g(getCallbackLock());std::atomic_store(&skiff_,next);prepareFelucca();}
+                suspendProcessing(false);
+            }
+        }catch(const std::exception& e){suspendProcessing(false);status("SKIFF initialization failed: "+juce::String(e.what()));}
     }
    #endif
     if (link.isOpen()) {

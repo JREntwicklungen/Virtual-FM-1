@@ -55,6 +55,12 @@ int skf_test_imported_project(void) {
            trk[0].step[5].n==1 && trk[0].step[5].note[0]==73 &&
            trk[5].p[P_E0]==1 && project_used(0);
 }
+/* Host snapshot import: only into a disposable, freshly booted instance. */
+int skf_restore_object(uint32_t id,const uint8_t *p,uint32_t n) {
+    if(n>sizeof web_obj || (n && !p)) return -1;
+    if(n) memcpy(web_obj_buf(),p,n);
+    return web_restore_object(id,n);
+}
 /* Test hooks: exercise mutable sequencer, parameter and flash state. */
 void skf_test_song(void) { web_test_heavy(); }
 void skf_test_tempo(uint32_t bpm) { song.g[G_BPM]=(int16_t)bpm; }

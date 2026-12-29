@@ -361,6 +361,36 @@ if(FM1_BUILD_FELUCCA)
 endif()
 endif()
 
+# ---- experimental SKIFF host engine (desktop macOS/Linux) ------------------------
+set(FM1_SKIFF_SOURCE "" CACHE PATH "Prepared pinned SKIFF host-only checkout")
+option(FM1_BUILD_SKIFF "Build experimental SKIFF playback in Virtual FM-1" OFF)
+if(FM1_BUILD_SKIFF)
+    if(NOT FM1_BUILD_FELUCCA OR IOS OR ANDROID OR WIN32)
+        message(FATAL_ERROR "SKIFF currently needs desktop macOS/Linux, Clang and Felucca build support")
+    endif()
+    if(NOT EXISTS "${FM1_SKIFF_SOURCE}/build/gen/felucca_samples.h")
+        message(FATAL_ERROR "Prepare pinned SKIFF host sources and assets first (scripts/build-skiff-macos.sh)")
+    endif()
+    set(skiffDir "${CMAKE_BINARY_DIR}/skiff")
+    set(skiffObj "${skiffDir}/core.o")
+    set(skiffArgs --cc "${CMAKE_C_COMPILER}" --src "${CMAKE_SOURCE_DIR}/engines/skiff/skiff_core.c"
+        --out "${skiffObj}" --prefix skf_ --work "${skiffDir}/work" --flag=-ffp-contract=off
+        "-I${FM1_SKIFF_SOURCE}" "-I${FM1_SKIFF_SOURCE}/build/gen" "-I${FM1_SKIFF_SOURCE}/firmware/src")
+    fel_state_platform_args(skiffArgs)
+    file(GLOB_RECURSE skiffSources CONFIGURE_DEPENDS "${FM1_SKIFF_SOURCE}/firmware/*.c" "${FM1_SKIFF_SOURCE}/firmware/*.h" "${FM1_SKIFF_SOURCE}/web/emu/*.c" "${FM1_SKIFF_SOURCE}/build/gen/*.h" "${FM1_SKIFF_SOURCE}/tests/hostsim.c")
+    add_custom_command(OUTPUT "${skiffObj}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${skiffDir}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/engines/felucca/fel_state_build.py" ${skiffArgs}
+        DEPENDS engines/skiff/skiff_core.c engines/felucca/fel_state.py engines/felucca/fel_state_build.py ${skiffSources}
+        VERBATIM)
+    set_source_files_properties("${skiffObj}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+    add_library(fm1_skiff STATIC "${skiffObj}")
+    set_target_properties(fm1_skiff PROPERTIES LINKER_LANGUAGE C)
+    target_include_directories(fm1_skiff PUBLIC engines/skiff firmwares/skiff)
+    target_compile_definitions(fm1_skiff PUBLIC FM1_SKIFF=1)
+    target_link_libraries(fm1_skiff PUBLIC m)
+endif()
+
 # ---- plugin ---------------------------------------------------------------------
 if(FM1_BUILD_PLUGIN)
     add_subdirectory(third_party/JUCE)
@@ -476,6 +506,9 @@ if(FM1_BUILD_PLUGIN)
         juce::juce_dsp
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+    if(FM1_BUILD_SKIFF)
+        target_link_libraries(VirtualFM1 PUBLIC fm1_skiff)
+    endif()
     # Link-time optimisation where the linker reads what the compiler leaves: Apple's, and GCC's
     # with its own plugin. Not with Clang on Linux (GNU ld reads LLVM bitcode only when LLVM's
     # plugin is installed for it, which GitHub's runner lacks) nor clang-cl (Microsoft's linker

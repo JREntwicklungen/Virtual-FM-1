@@ -32,6 +32,22 @@ FM1Editor::FM1Editor(FM1Processor& p)
     }
    #endif
     addChildComponent(unsupported_);
+   #if FM1_SKIFF
+    addChildComponent(skiffImport_);addChildComponent(skiffPlay_);addChildComponent(skiffHelp_);
+    skiffHelp_.setText("SKIFF preview: import a backup JSON, then Play / Stop. Offline stereo playback; USB sync and full panel not yet available.",juce::dontSendNotification);
+    skiffHelp_.setJustificationType(juce::Justification::centred);
+    skiffPlay_.onStateChange=[this]{proc_.skiffPlayButton(skiffPlay_.isDown());};
+    skiffImport_.onClick=[this]{
+        skiffChooser_=std::make_unique<juce::FileChooser>("Import SKIFF backup",juce::File{},"*.json");
+        skiffChooser_->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,
+            [safe=juce::Component::SafePointer<FM1Editor>(this)](const juce::FileChooser& c){
+                if(safe && c.getResult().existsAsFile()){
+                    bool ok=safe->proc_.importSkiff(c.getResult());
+                    safe->skiffHelp_.setText(ok?"SKIFF backup loaded. Play / Stop to listen.":"Import failed. Check the backup and try again.",juce::dontSendNotification);
+                }
+            });
+    };
+   #endif
     const auto& choices = fm1::firmwareChoices();
     for (size_t i = 0; i < choices.size(); ++i) firmware_.addItem(choices[i].label(), int(i) + 1);
     firmware_.setTooltip("The firmware this instance plays and syncs with; saved with the project");
@@ -118,7 +134,12 @@ void FM1Editor::showFirmware() {
    #else
     const bool isFm1Open = false;
    #endif
-    tabs_.setVisible(!isFelucca && !isFm1Open && plays);
+    const bool isSkiff=std::string(f.id)=="skiff";
+   #if FM1_SKIFF
+    skiffImport_.setVisible(isSkiff&&plays);skiffPlay_.setVisible(isSkiff&&plays);skiffHelp_.setVisible(isSkiff&&plays);
+   #endif
+    library_.connectionBar().setVisible(!isSkiff);
+    tabs_.setVisible(!isFelucca && !isFm1Open && !isSkiff && plays);
     unsupported_.setVisible(!plays);
     juce::String why;
     if (isFelucca || isFm1Open) {
@@ -132,6 +153,7 @@ void FM1Editor::showFirmware() {
         why = juce::String(f.name) + " is not in the plugin yet. This instance is silent; choose another firmware above to play.";
     }
     unsupported_.setText(why, juce::dontSendNotification);
+    resized();
 }
 
 void FM1Editor::chooseFirmware(const juce::String& id) {
@@ -271,6 +293,12 @@ void FM1Editor::resized() {
     r.removeFromBottom(6);
     tabs_.setBounds(r);
     unsupported_.setBounds(r);
+   #if FM1_SKIFF
+    auto sk=r.reduced(24);
+    skiffHelp_.setBounds(sk.removeFromTop(70));
+    skiffImport_.setBounds(sk.removeFromTop(42).withSizeKeepingCentre(250,36));
+    skiffPlay_.setBounds(sk.removeFromTop(42).withSizeKeepingCentre(180,36));
+   #endif
    #if FM1_FELUCCA
     if (felucca_) felucca_->setBounds(r);
     if (fm1open_) fm1open_->setBounds(r);

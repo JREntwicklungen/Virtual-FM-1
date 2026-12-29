@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
         if (!lib) { fprintf(stderr, "%s\n", dlerror()); return 1; }
         auto factory = (AudioComponentFactoryFunction)dlsym(lib, "Virtual_FM_1AUFactory");
         CHECK(!factory);
-        AudioComponentDescription desc{'aumu', 'SkT7', 'Jscn', 0, 0};
+        AudioComponentDescription desc{'aumu', 'SkT8', 'Jscn', 0, 0};
         auto component = AudioComponentRegister(&desc, CFSTR("Jscn: SKIFF routing test"), 1, factory);
         CHECK(!component);
         AudioUnit au{};
@@ -32,12 +32,20 @@ int main(int argc, char** argv) {
         Boolean writable = false;
         CHECK(AudioUnitGetPropertyInfo(au, count, out, 0, &size, &writable));
         CHECK(!writable);
-        for (UInt32 buses : {7u, 1u, 3u, 7u}) {
+        for (UInt32 buses : {8u, 1u, 3u, 8u}) {
             CHECK(AudioUnitSetProperty(au, count, out, 0, &buses, sizeof buses));
             UInt32 actual = 0;
             size = sizeof actual;
             CHECK(AudioUnitGetProperty(au, count, out, 0, &actual, &size));
             CHECK(actual != buses);
+            for(UInt32 b=0;b<buses;++b){
+                AudioStreamBasicDescription fmt{};
+                size=sizeof fmt;
+                CHECK(AudioUnitGetProperty(au,kAudioUnitProperty_StreamFormat,out,b,&fmt,&size));
+                CHECK(fmt.mChannelsPerFrame!=2 || fmt.mBytesPerFrame!=sizeof(float));
+                fmt.mSampleRate = buses==3 ? 48000 : 44100;
+                CHECK(AudioUnitSetProperty(au,kAudioUnitProperty_StreamFormat,out,b,&fmt,size));
+            }
             CHECK(AudioUnitInitialize(au));
             constexpr int n = 256;
             for (int block = 0; block < 4; ++block) {
@@ -58,7 +66,7 @@ int main(int argc, char** argv) {
                             if (!tones) continue;
                             double expected = 0;
                             for (UInt32 t = 0; t < 7; ++t)
-                                if ((t < buses ? t : 0) == b)
+                                if ((buses==8 && !std::getenv("FM1_TEST_MASTER") ? t+1 : 0) == b)
                                     expected += 0.02 * sin(2 * M_PI * (2*t+c+1)*i/n);
                             if (fabs(samples[i]-expected) > 1e-5) {
                                 fprintf(stderr,"bus %u ch %d frame %d: %g expected %g\n",b,c,i,samples[i],expected);

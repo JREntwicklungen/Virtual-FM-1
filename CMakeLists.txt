@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 # these must be set before project() to take effect
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
-project(VirtualFM1 VERSION 0.10.2 LANGUAGES C CXX)
+project(VirtualFM1 VERSION 0.10.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -381,7 +381,7 @@ if(FM1_BUILD_SKIFF)
     add_custom_command(OUTPUT "${skiffObj}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${skiffDir}"
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/engines/felucca/fel_state_build.py" ${skiffArgs}
-        DEPENDS engines/skiff/skiff_core.c engines/felucca/fel_state.py engines/felucca/fel_state_build.py ${skiffSources}
+        DEPENDS engines/skiff/skiff_core.c engines/skiff/SkiffExport.inc engines/felucca/fel_state.py engines/felucca/fel_state_build.py ${skiffSources}
         VERBATIM)
     set_source_files_properties("${skiffObj}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
     add_library(fm1_skiff STATIC "${skiffObj}")

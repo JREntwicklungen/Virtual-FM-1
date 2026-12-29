@@ -81,3 +81,64 @@ binary and the tone harness passed 7 → 1 → 3 → 7. All 14 tone channels
 matched within 1e-5. Immediately after replacement auval still reported
 0.10.1, then passed with 0.10.2 (0xA02). Installation now checks the
 reported version and retries. Logic visibility remains unverified.
+
+### 0.10.3 — hardware handoff and Logic diagnostics
+
+0.10.2 still failed the Logic instrument search after a rescan. Two components
+shared aumu/Fm1c/Jscn and the bundle ID. Logic recorded version 2560 (0.10.0)
+while auval opened 2562 (0.10.2). The last per-plugin scan reported one
+unscanned AU. The system-wide 0.10.0 was backed up and removed from the
+Components folder. No global Logic preferences or AU caches were deleted.
+The installed user AU now validates as 2563 and advertises eight stereo pairs.
+This establishes AU registration and rendering, not Logic menu visibility.
+
+#### Handoff
+
+1. Choose SKIFF. Use Connect FM-1, select both MIDI ports, Test connection,
+   then Import Project from FM-1. The firmware's LIST operation stops playback
+   and may persist pending edits. No flashing or device restore is requested.
+   INFO, manifest, offsets, sizes and CRCs are checked on a worker. Cancellation
+   leaves the active project untouched. The staging engine is swapped only on
+   success. Backup JSON remains available. Manual sample slices and mix metadata
+   can be absent from the source protocol. USB transfer still needs real hardware.
+2. Internal Sequencer accepts Play / Stop. DAW MIDI stops internal playback,
+   temporarily assigns channels 1–6 to parts 1–6 and filters host clock/start.
+   Switch back to restore project channel settings. Stop clears held notes.
+3. Stereo Master is the default even when the AU opens all buses. For Separate
+   Tracks + FX, select eight stereo outs and add seven auxes. Master 1–2 is
+   silent, tracks occupy 3–14, wet FX 15–16. If a pair is unavailable the
+   original master plays instead. Dry stems plus wet FX cannot reproduce the
+   nonlinear limiter, master gain, speaker EQ or global performance processing.
+4. Save the Logic project. Live capture flushes pending patterns and settings
+   into simulated storage and rolls back the running instance in place.
+   The plugin stores a CRC, flash image and both mode flags. Old flash-only
+   projects remain readable. A failed live capture falls back to persisted
+   flash with a warning. A full Logic quit/reopen test is still required.
+5. Export Song to DAW writes SMF type 1, 960 PPQ, one tempo track plus six parts.
+   The isolated native sequencer runs SONG ONCE up to the chosen 4/4 bar limit.
+   The starting tempo is fixed in the conductor track. Notes and emitted CCs
+   are captured. Keep the saved SKIFF state alongside MIDI for samples, sound
+   changes, locks and non-CC modulation. DAW MIDI cannot replay all such changes.
+6. WAV export creates a new folder under the chosen parent. One render writes
+   six stereo tracks, wet return and alternative master with a common tail.
+   Choose 44.1/48/88.2/96 kHz and 16/24-bit PCM or 32-bit float. Float preserves
+   peaks over unity. A long export can delay closing the editor while it joins.
+
+#### Test scope and remaining work
+
+Local arm64 tests cover the USB mock (22 requests), six isolated native MIDI
+parts, channel 7 silence, sustain, CC123, stop, live tempo capture, instance
+isolation, deterministic one-bar MIDI and eight WAV files at 44.1/16, 48/24
+and 96/32. The native AU host exercises 8 → 1 → 3 → 8, including 48 kHz, and
+a process-local diagnostic factory checks master/stem exclusivity plus JUCE
+state roundtrip. Run bash scripts/test-skiff-au.sh after the Release build.
+Live snapshot copying and firmware storage still take the engine mutex and
+may interrupt real-time playback. Save and export with transport stopped.
+
+The original editor is not embedded yet. In the pinned source web/editor.html
+uses navigator.requestMIDIAccess and paired SysEx ports. web/emu/felucca_web.c
+omits ed_service from web_frame. The build disables JUCE_WEB_BROWSER. A local
+WebView needs an instance-bound in-memory dispatcher and a restricted port
+shim that excludes physical MIDI, OTA and device restore. Review LICENSING.md,
+LICENSES and web/FUKIAI-LICENSE.txt before embedding assets. No web assets
+were redistributed in this version.

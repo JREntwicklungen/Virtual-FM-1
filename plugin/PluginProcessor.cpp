@@ -26,8 +26,9 @@ static const char* stateName(FeluccaEngine::Flavor f, FeluccaEngine::Release r);
 #endif
 
 FM1Processor::FM1Processor()
-    : AudioProcessor(BusesProperties().withOutput("Output / Track 1", juce::AudioChannelSet::stereo(), true)
+    : AudioProcessor(BusesProperties().withOutput("Master", juce::AudioChannelSet::stereo(), true)
    #if FM1_SKIFF
+        .withOutput("SKIFF Track 1", juce::AudioChannelSet::stereo(), false)
         .withOutput("SKIFF Track 2", juce::AudioChannelSet::stereo(), false)
         .withOutput("SKIFF Track 3", juce::AudioChannelSet::stereo(), false)
         .withOutput("SKIFF Track 4", juce::AudioChannelSet::stereo(), false)
@@ -331,7 +332,7 @@ bool FM1Processor::canApplyBusCountChange(bool input, bool adding, BusProperties
     if (!AudioProcessor::canApplyBusCountChange(input, adding, props)) return false;
     if (adding) {
         const int index = getBusCount(false);
-        props.busName = index == 6 ? juce::String("SKIFF FX") : "SKIFF Track " + juce::String(index + 1);
+        props.busName = index == 7 ? juce::String("SKIFF FX") : "SKIFF Track " + juce::String(index);
         props.defaultLayout = juce::AudioChannelSet::stereo();
     }
     return true;
@@ -339,7 +340,7 @@ bool FM1Processor::canApplyBusCountChange(bool input, bool adding, BusProperties
 #endif
 
 bool FM1Processor::isBusesLayoutSupported(const BusesLayout& layouts) const {
-    if (!layouts.inputBuses.isEmpty() || layouts.outputBuses.isEmpty() || layouts.outputBuses.size() > 7) return false;
+    if (!layouts.inputBuses.isEmpty() || layouts.outputBuses.isEmpty() || layouts.outputBuses.size() > 8) return false;
     auto out = layouts.getMainOutputChannelSet();
     if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo()) return false;
    #if FM1_SKIFF
@@ -704,10 +705,19 @@ void FM1Processor::getStateInformation(juce::MemoryBlock& dest) {
    #if FM1_SKIFF
     {
         skiff::Bytes flash;
-        if(auto f=std::atomic_load(&skiff_))flash=f->flash();
+        if(auto f=currentSkiff()){
+            try { flash=f->flash(); }
+            catch(const std::exception& e) {
+                flash=f->flash(false);
+                status("Saved persisted SKIFF data only: " + juce::String(e.what()));
+            }
+        }
         else{std::lock_guard<std::mutex> g(felStateLock_);flash=skiffSaved_;}
         if(!flash.empty()){
             juce::ValueTree t("Skiff");
+            t.setProperty("dawMidi",skiffDaw.load(),nullptr);
+            t.setProperty("split",skiffSplit.load(),nullptr);
+            t.setProperty("crc",juce::int64(skiff::crc(flash)),nullptr);
             t.setProperty("flash",juce::MemoryBlock(flash.data(),flash.size()).toBase64Encoding(),nullptr);
             v.addChild(t,-1,nullptr);
         }
@@ -776,6 +786,20 @@ void FM1Processor::getStateInformation(juce::MemoryBlock& dest) {
 void FM1Processor::setStateInformation(const void* data, int size) {
     auto v = juce::ValueTree::readFromData(data, size_t(size));
     if (!v.isValid() || !v.hasType("FM1Companion")) return;
+   #if FM1_SKIFF
+    const auto skiffTree=v.getChildWithName("Skiff");
+    juce::MemoryBlock raw;
+    skiff::Bytes flash;
+    if(skiffTree.isValid() && raw.fromBase64Encoding(skiffTree.getProperty("flash").toString()) && raw.getSize()==0x100000){
+        const auto* data0=static_cast<const uint8_t*>(raw.getData());
+        flash.assign(data0,data0+raw.getSize());
+    }
+    if (skiffTree.isValid() && (flash.empty() || (skiffTree.hasProperty("crc") &&
+        juce::int64(skiffTree["crc"]) != juce::int64(skiff::crc(flash))))) {
+        status("Invalid SKIFF saved state. Project not replaced.");
+        return;
+    }
+   #endif
    #if FM1_FELUCCA
     felResync_ = true;   // the project's Felucca sound, not its saved host values, is what plays
    #endif
@@ -937,13 +961,8 @@ void FM1Processor::setStateInformation(const void* data, int size) {
    #endif
    #if FM1_SKIFF
     {
-        const auto t=v.getChildWithName("Skiff");
-        juce::MemoryBlock raw;
-        skiff::Bytes flash;
-        if(t.isValid() && raw.fromBase64Encoding(t.getProperty("flash").toString()) && raw.getSize()==0x100000){
-            const auto* data0=static_cast<const uint8_t*>(raw.getData());
-            flash.assign(data0,data0+raw.getSize());
-        }
+        skiffDaw = bool(skiffTree.getProperty("dawMidi",false));
+        skiffSplit = bool(skiffTree.getProperty("split",false));
         {std::lock_guard<std::mutex> g(felStateLock_);skiffSaved_=flash;}
         if(firmwareId()=="skiff"){
             try{
@@ -966,7 +985,7 @@ void FM1Processor::setStateInformation(const void* data, int size) {
 bool FM1Processor::connect(const juce::String& inputId, const juce::String& outputId, bool quiet) {
     // tests that load the plugin must not talk to a real FM-1 that happens to be plugged in
     if (juce::SystemStats::getEnvironmentVariable("FM1_NO_DEVICE", {}).isNotEmpty()) return false;
-    if(firmwareId()=="skiff"){status("SKIFF preview: use explicit offline archive import; device sync is disabled.");return false;}
+    if(firmwareId()=="skiff"){status("SKIFF: use Connect FM-1 in the SKIFF panel for project import.");return false;}
     restarting_ = false;
     bool ok = link.open(inputId, outputId);
     if (ok) { autoConnect_ = true; session.identify(); }
@@ -1415,13 +1434,20 @@ void FM1Processor::renderSkiff(juce::AudioBuffer<float>& all,juce::MidiBuffer& m
         for(int c=0;c<14;++c) stems[c]=skiffStems_.getWritePointer(c)+from;
         f->renderStems(l+from,r+from,stems,unsigned(count));
     };
+    const bool daw=skiffDaw.load();
+    f->dawMode(daw);
+    if(auto* ph=getPlayHead()) if(auto pos=ph->getPosition()){
+        if(skiffRunning_ && !pos->getIsPlaying()) f->stop();
+        skiffRunning_=pos->getIsPlaying();
+    }
     int p0=0;
-    for(const auto meta:midi){
-        const auto m=meta.getMessage();
+    if(daw) for(const auto meta:midi){
+        // Accept channel voice only. Host clock/start must not trigger the sequencer.
+        if(meta.numBytes<1 || meta.numBytes>3 || meta.data[0]>=0xf0 || (meta.data[0]&15)>=6) continue;
         int at=felConvert_?int(juce::int64(meta.samplePosition)*need/n):meta.samplePosition;
         at=juce::jlimit(0,need,at);
         if(at>p0){render(p0,at-p0);p0=at;}
-        f->midi(m.getRawData(),m.getRawDataSize());
+        f->midi(meta.data,meta.numBytes);
     }
     if(p0<need)render(p0,need-p0);
     // Always advance all resamplers together, including disabled outputs.
@@ -1439,23 +1465,31 @@ void FM1Processor::renderSkiff(juce::AudioBuffer<float>& all,juce::MidiBuffer& m
         if(chans>1)main.copyFrom(1,0,r,n);
         else{main.addFrom(0,0,r,n);main.applyGain(0.5f);}
     }
-    bool multi=false;
-    for(int b=1;b<getBusCount(false);++b) if(getChannelCountOfBus(false,b)>0)multi=true;
-    if(multi){
-        const auto& stems=felConvert_?skiffHostStems_:skiffStems_;
-        main.clear();
-        // Keep tracks whose aux is disabled audible on the main bus.
-        // With all seven buses enabled the main bus is strictly Track 1.
-        for(int b=0;b<7;++b){
-            if(b==0 || b>=getBusCount(false) || getChannelCountOfBus(false,b)!=2){
-                for(int c=0;c<2;++c) main.addFrom(c,0,stems,b*2+c,0,n);
-            }else{
-                auto dst=getBusBuffer(all,false,b);
-                for(int c=0;c<2;++c)dst.copyFrom(c,0,stems,b*2+c,0,n);
-            }
-        }
-    }
+    routeSkiff(all,felConvert_ ? skiffHostStems_ : skiffStems_);
     midi.clear();
+}
+
+// Never double the master with dry tracks. Fall back to the original
+// master when a host removes any required output pair.
+void FM1Processor::routeSkiff(juce::AudioBuffer<float>& all,const juce::AudioBuffer<float>& stems) {
+    if (!skiffSplit.load() || getBusCount(false)!=8) return;
+    for(int b=1;b<8;++b) if(getChannelCountOfBus(false,b)!=2) return;
+    getBusBuffer(all,false,0).clear();
+    for(int b=1;b<8;++b){
+        auto dst=getBusBuffer(all,false,b);
+        for(int c=0;c<2;++c) dst.copyFrom(c,0,stems,(b-1)*2+c,0,all.getNumSamples());
+    }
+}
+
+bool FM1Processor::installSkiff(std::shared_ptr<skiff::Engine> next){
+    if(!next || firmwareId()!="skiff") return false;
+    {
+        const juce::ScopedLock g(getCallbackLock());
+        prepareFelucca();
+        std::atomic_store(&skiff_,next);
+    }
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
+    return true;
 }
 void FM1Processor::skiffPlayButton(bool down){
     if(auto f=std::atomic_load(&skiff_))f->playButton(down);
@@ -1482,10 +1516,7 @@ bool FM1Processor::importSkiff(const juce::File& file){
             if(skiff::crc(b)!=uint32_t(juce::int64(item.getProperty("crc",-1))) || !objects.emplace(id,std::move(b)).second)
                 throw std::runtime_error("CRC or duplicate object");
         }
-        auto next=skiff::Engine::fromObjects(objects);
-        suspendProcessing(true);
-        {const juce::ScopedLock g(getCallbackLock());std::atomic_store(&skiff_,next);prepareFelucca();}
-        suspendProcessing(false);
+        if(!installSkiff(skiff::Engine::fromObjects(objects))) return false;
         status("SKIFF archive loaded into this instance.");
         return true;
     }catch(const std::exception& e){status("SKIFF import failed: "+juce::String(e.what()));return false;}

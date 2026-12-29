@@ -37,7 +37,7 @@ public:
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
    #if FM1_SKIFF
-    bool canAddBus(bool input) const override { return !input && getBusCount(false) < 7; }
+    bool canAddBus(bool input) const override { return !input && getBusCount(false) < 8; }
     bool canRemoveBus(bool input) const override { return !input && getBusCount(false) > 1; }
     bool canApplyBusCountChange(bool input, bool adding, BusProperties& props) override;
    #endif
@@ -117,6 +117,9 @@ public:
     juce::String firmwareId() const;
     void setFirmware(const juce::String& id);           // message thread
    #if FM1_SKIFF
+    bool installSkiff(std::shared_ptr<skiff::Engine>);
+    std::shared_ptr<skiff::Engine> currentSkiff() const { return std::atomic_load(&skiff_); }
+    std::atomic<bool> skiffDaw{false}, skiffSplit{false};
     bool importSkiff(const juce::File& file);
     void skiffPlayButton(bool down);
    #endif
@@ -250,6 +253,8 @@ private:
     skiff::Bytes skiffSaved_;
     std::array<RateConverter,14> skiffConverters_;
     juce::AudioBuffer<float> skiffStems_,skiffHostStems_;
+    bool skiffRunning_ = false;
+    void routeSkiff(juce::AudioBuffer<float>&, const juce::AudioBuffer<float>&);
     void renderSkiff(juce::AudioBuffer<float>&,juce::MidiBuffer&);
    #endif
     std::atomic<int> firmwareIndex_{1};               // into fm1::firmwareChoices()

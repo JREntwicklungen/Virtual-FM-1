@@ -34,7 +34,14 @@ FM1Editor::FM1Editor(FM1Processor& p)
     addChildComponent(unsupported_);
    #if FM1_SKIFF
     addChildComponent(skiffImport_);addChildComponent(skiffPlay_);addChildComponent(skiffHelp_);
-    skiffHelp_.setText("SKIFF preview: import a backup JSON, then Play / Stop. Offline stereo playback; USB sync and full panel not yet available.",juce::dontSendNotification);
+    addChildComponent(skiffUsb_);
+    addChildComponent(skiffOptions_);
+    skiffUsb_.install = [this](auto next) { return proc_.installSkiff(std::move(next)); };
+    skiffUsb_.busyChanged = [this](bool busy) {
+        skiffImport_.setEnabled(!busy);
+        firmware_.setEnabled(!busy);
+    };
+    skiffHelp_.setText("SKIFF   /   Load a backup file or capture a project over USB.",juce::dontSendNotification);
     skiffHelp_.setJustificationType(juce::Justification::centred);
     skiffPlay_.onStateChange=[this]{proc_.skiffPlayButton(skiffPlay_.isDown());};
     skiffImport_.onClick=[this]{
@@ -136,6 +143,9 @@ void FM1Editor::showFirmware() {
    #endif
     const bool isSkiff=std::string(f.id)=="skiff";
    #if FM1_SKIFF
+    if (!isSkiff || !plays) skiffUsb_.abort();
+    skiffUsb_.setVisible(isSkiff && plays);
+    skiffOptions_.setVisible(isSkiff && plays);
     skiffImport_.setVisible(isSkiff&&plays);skiffPlay_.setVisible(isSkiff&&plays);skiffHelp_.setVisible(isSkiff&&plays);
    #endif
     library_.connectionBar().setVisible(!isSkiff);
@@ -295,9 +305,14 @@ void FM1Editor::resized() {
     unsupported_.setBounds(r);
    #if FM1_SKIFF
     auto sk=r.reduced(24);
-    skiffHelp_.setBounds(sk.removeFromTop(70));
-    skiffImport_.setBounds(sk.removeFromTop(42).withSizeKeepingCentre(250,36));
-    skiffPlay_.setBounds(sk.removeFromTop(42).withSizeKeepingCentre(180,36));
+    skiffHelp_.setBounds(sk.removeFromTop(36));
+    auto controls = sk.removeFromTop(46).withSizeKeepingCentre(440,36);
+    skiffImport_.setBounds(controls.removeFromLeft(250));
+    skiffPlay_.setBounds(controls.removeFromRight(180));
+    sk.removeFromTop(16);
+    skiffUsb_.setBounds(sk.removeFromTop(154));
+    sk.removeFromTop(18);
+    skiffOptions_.setBounds(sk);
    #endif
    #if FM1_FELUCCA
     if (felucca_) felucca_->setBounds(r);

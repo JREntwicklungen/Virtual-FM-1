@@ -10,6 +10,10 @@
 #include "Fm1OpenPanel.h"
 #include "Fm1SeqPanel.h"
 #include "PluginProcessor.h"
+#if FM1_SKIFF
+ #include "SkiffUsb.h"
+ #include "SkiffOptions.h"
+#endif
 
 class FM1Editor : public juce::AudioProcessorEditor,
                   private juce::MidiKeyboardState::Listener {
@@ -40,6 +44,8 @@ private:
    #if FM1_SKIFF
     juce::TextButton skiffImport_{"Import SKIFF backup..."},skiffPlay_{"Play / Stop"};
     juce::Label skiffHelp_;
+    SkiffUsb skiffUsb_;
+    SkiffOptions skiffOptions_{proc_};
     std::unique_ptr<juce::FileChooser> skiffChooser_;
    #endif
    #if FM1_FELUCCA

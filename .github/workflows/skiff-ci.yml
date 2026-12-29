@@ -1,0 +1,53 @@
+name: SKIFF CI
+on:
+  push:
+    branches: ['feature/skiff-engine']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: skiff-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile mock regression with sanitizers
+        run: c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/skiff_pull_test.cpp -o skiff_pull_test
+      - name: Run mock regression
+        run: ./skiff_pull_test
+  macos-probe:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install build tools
+        run: brew install ninja
+      - name: Configure native probe (no plugin installation)
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" -DFM1_BUILD_TOOLS=ON -DFM1_BUILD_FELUCCA=OFF -DFM1_COPY_PLUGIN=OFF
+      - name: Build probe and tests
+        run: cmake --build build --target fm1_probe skiff_pull_test sync_test --parallel 3
+      - name: Run SKIFF mock and virtual CoreMIDI tests
+        run: ctest --test-dir build -R '^(skiff_pull_test|sync_test)$' --output-on-failure --timeout 120
+      - name: Package native test executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe="$(find build -type f -name fm1_probe -print -quit)"
+          test -n "$probe" && test -x "$probe"
+          mkdir -p dist
+          cp "$probe" dist/fm1_probe
+          file dist/fm1_probe
+          codesign --force --sign - dist/fm1_probe
+          cp docs/SKIFF_SYNC_STATUS.md dist/
+          tar -czf "dist/skiff-probe-macos-$(uname -m).tar.gz" -C dist fm1_probe SKIFF_SYNC_STATUS.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skiff-macos-probe
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14

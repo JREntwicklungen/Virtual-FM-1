@@ -54,6 +54,22 @@ jobs:
           build/host/song_check b build/host/song.flash
           build/host/native_check build/host/reference.f32
           python3 -c 'import array, math; a=array.array("f"); a.frombytes(open("build/host/reference.f32","rb").read()); assert len(a)==176400 and all(map(math.isfinite,a)) and max(map(abs,a))>0.0001'
+      - name: End-to-end SKIFF snapshot transfer and audio comparison
+        run: |
+          mkdir -p skiff-source/build/e2e
+          cd skiff-source
+          python3 tests/slice_loop.py build/e2e/loop
+          python3 tools/fm1_sample_upload.py build LOOP build/e2e/loop build/e2e/loop.wav:60
+          cd ..
+          cc -O2 -ffp-contract=off -w -Iskiff-source -Iskiff-source/build/gen -Iskiff-source/firmware/src -c tests/skiff_e2e_bridge.c -o skiff-source/build/e2e/bridge.o
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/skiff_e2e.cpp skiff-source/build/e2e/bridge.o -lm -o skiff-source/build/e2e/skiff_e2e
+          cd skiff-source/build/e2e
+          ./skiff_e2e capture loop.hdr loop.bin snapshot.dat source.flash
+          ./skiff_e2e restore snapshot.dat imported.flash
+          ./skiff_e2e render source.flash source.f32
+          ./skiff_e2e render imported.flash imported.f32
+          cmp source.f32 imported.f32
+          sha256sum source.f32 imported.f32
   macos-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15

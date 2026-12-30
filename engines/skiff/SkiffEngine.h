@@ -51,6 +51,19 @@ public:
         return skf_follow_sound(data.data(),uint32_t(data.size()),
             previous.size()==data.size() ? previous.data() : nullptr);
     }
+    int selected() const {
+        std::lock_guard<std::mutex> g(lock_);
+        bind();
+        return int(skf_selected());
+    }
+    Bytes editor(const Bytes& frame) {
+        if(frame.size()>1024) return {};
+        Bytes reply(4096);
+        std::lock_guard<std::mutex> g(lock_);
+        bind();
+        reply.resize(skf_editor(frame.data(),uint32_t(frame.size()),reply.data(),uint32_t(reply.size())));
+        return reply;
+    }
     void dawMode(bool enabled) {
         std::lock_guard<std::mutex> g(lock_);
         if (daw_ == enabled) return;

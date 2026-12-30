@@ -121,6 +121,7 @@ void skf_daw_mode(int enabled) {
     favorites.factory[15][5] = (favorites.factory[15][5] & 7u) | (enabled ? 0 : host_remote);
     for (unsigned i=0;i<NTRK;++i) ui_mch(i) = enabled ? 0 : host_channels[i];
 }
+#include "SkiffEditor.inc"
 uint32_t skf_rate(void) { return web_sample_rate(); }
 void skf_render(float *l,float *r,uint32_t n) {
     while(n) {

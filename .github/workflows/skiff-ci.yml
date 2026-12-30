@@ -90,10 +90,14 @@ jobs:
           skiff-source/build/isolated/stems_test skiff-source/build/e2e/imported.flash
       - name: Verify native MIDI routing, live save and offline song export
         run: |
-          for test in skiff_midi_test skiff_export_test; do
+          for test in skiff_midi_test skiff_export_test skiff_editor_test; do
             c++ -std=c++17 -Wall -Wextra -Werror -pedantic -Ifirmwares/skiff "tests/$test.cpp" skiff-source/build/isolated/core.o -pthread -lm -o "skiff-source/build/isolated/$test"
             "skiff-source/build/isolated/$test"
           done
+      - name: Package the offline editor and verify the private JS transport
+        run: |
+          python3 scripts/skiff-editor.py skiff-source skiff-source/build/offline.html
+          node tests/skiff_editor_test.mjs skiff-source/build/offline.html
   macos-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-15

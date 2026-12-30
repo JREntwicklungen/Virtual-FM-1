@@ -103,3 +103,17 @@
   vendored.
 
 The FM-1's factory presets and firmware are not included.
+
+### Optional native SKIFF editor (macOS)
+
+The SKIFF build consumes [Skiff](https://github.com/illuminus5/skiff) from
+the configured checkout (tested at 8df2d05dd7ded400a22a272ad514db3619814a8b).
+The firmware editor handler and the local adaptation of web/editor.html
+are GPL-3.0-only. Copyright 2026 Leo Kuroshita (@kurogedelic), Hügelton
+Instruments (Felucca), and illuminus5 (Skiff additions). The build bundles
+the Fukiai icons (MIT, Hügelton Instruments) and Barlow Condensed Medium and
+Bold (SIL OFL 1.1, The Barlow Project Authors). See the editor footer for
+the license texts, and the source checkout's LICENSING.md and LICENSES for
+the native engine's additional credits. scripts/skiff-editor.py and
+scripts/skiff-midi.js replace device discovery with an instance-local port,
+embed fonts and remove hardware, browser download and emulator features.

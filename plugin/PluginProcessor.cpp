@@ -396,8 +396,10 @@ void FM1Processor::processBlock(juce::AudioBuffer<float>& allOutputs, juce::Midi
 
    #if FM1_SKIFF
     if (firmwareId()=="skiff") {
+        const bool daw=skiffDaw.load();
+        if(!daw) midi.clear(); // Internal mode still accepts the editor's audition keyboard.
         keyboardMidi.removeNextBlockOfMessages(midi,numSamples);
-        renderSkiff(allOutputs,midi);
+        renderSkiff(allOutputs,midi,daw);
         return;
     }
    #endif
@@ -1415,7 +1417,7 @@ bool FM1Processor::applyFeluccaState(FeluccaEngine& f, const juce::ValueTree& t,
 }
 
 #if FM1_SKIFF
-void FM1Processor::renderSkiff(juce::AudioBuffer<float>& all,juce::MidiBuffer& midi) {
+void FM1Processor::renderSkiff(juce::AudioBuffer<float>& all,juce::MidiBuffer& midi,bool daw) {
     auto f=std::atomic_load(&skiff_);
     auto main=getBusBuffer(all,false,0);
     const int n=main.getNumSamples(), chans=main.getNumChannels();
@@ -1428,14 +1430,13 @@ void FM1Processor::renderSkiff(juce::AudioBuffer<float>& all,juce::MidiBuffer& m
         for(int c=0;c<14;++c) stems[c]=skiffStems_.getWritePointer(c)+from;
         f->renderStems(l+from,r+from,stems,unsigned(count));
     };
-    const bool daw=skiffDaw.load();
     f->dawMode(daw);
     if(auto* ph=getPlayHead()) if(auto pos=ph->getPosition()){
         if(skiffRunning_ && !pos->getIsPlaying()) f->stop();
         skiffRunning_=pos->getIsPlaying();
     }
     int p0=0;
-    if(daw) for(const auto meta:midi){
+    for(const auto meta:midi){
         // Accept channel voice only. Host clock/start must not trigger the sequencer.
         if(meta.numBytes<1 || meta.numBytes>3 || meta.data[0]>=0xf0 || (meta.data[0]&15)>=6) continue;
         int at=felConvert_?int(juce::int64(meta.samplePosition)*need/n):meta.samplePosition;

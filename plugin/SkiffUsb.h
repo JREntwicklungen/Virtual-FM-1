@@ -68,8 +68,7 @@ public:
     }
 
     void visibilityChanged() override {
-        if(!isVisible()) proc.skiffFollow.editorClosed();
-        else if(!worker.joinable()) scan();
+        if(isVisible() && !worker.joinable()) scan();
     }
 
     void resized() override {

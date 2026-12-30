@@ -34,12 +34,19 @@ FM1Editor::FM1Editor(FM1Processor& p)
     addChildComponent(unsupported_);
    #if FM1_SKIFF
     addChildComponent(skiffImport_);addChildComponent(skiffPlay_);addChildComponent(skiffHelp_);
+   #if JUCE_MAC
+    addChildComponent(editSkiff_);
+    editSkiff_.onClick=[this]{ showSkiffWeb(!skiffWeb_); };
+   #endif
     addChildComponent(skiffUsb_);
     addChildComponent(skiffOptions_);
     skiffUsb_.install = [this](auto next) { return proc_.installSkiff(std::move(next)); };
     skiffUsb_.busyChanged = [this](bool busy) {
         skiffImport_.setEnabled(!busy);
         firmware_.setEnabled(!busy);
+       #if JUCE_MAC
+        editSkiff_.setEnabled(!busy);
+       #endif
     };
     skiffHelp_.setText("SKIFF   /   Load a backup file or capture a project over USB.",juce::dontSendNotification);
     skiffHelp_.setJustificationType(juce::Justification::centred);
@@ -115,6 +122,22 @@ FM1Editor::~FM1Editor() {
     proc_.onFirmwareMismatch = nullptr;
 }
 
+#if FM1_SKIFF && JUCE_MAC
+std::unique_ptr<juce::Component> makeSkiffWeb(FM1Processor&);
+void FM1Editor::showSkiffWeb(bool open) {
+    if(open && !skiffWeb_){
+        skiffWeb_=makeSkiffWeb(proc_);
+        addAndMakeVisible(*skiffWeb_);
+    }else if(!open) skiffWeb_.reset();
+    editSkiff_.setButtonText(open ? "Back to Project" : "Open SKIFF Editor");
+    skiffImport_.setVisible(!open);
+    skiffUsb_.setVisible(!open);
+    skiffOptions_.setVisible(!open);
+    skiffHelp_.setVisible(!open);
+    resized();
+}
+#endif
+
 void FM1Editor::showFirmware() {
     const auto& f = fm1::firmwareChoice(proc_.firmwareId().toStdString());
     const auto& choices = fm1::firmwareChoices();
@@ -143,6 +166,10 @@ void FM1Editor::showFirmware() {
    #endif
     const bool isSkiff=std::string(f.id)=="skiff";
    #if FM1_SKIFF
+   #if JUCE_MAC
+    if(skiffWeb_) showSkiffWeb(false);
+    editSkiff_.setVisible(isSkiff && plays);
+   #endif
     if (!isSkiff || !plays) skiffUsb_.abort();
     skiffUsb_.setVisible(isSkiff && plays);
     skiffOptions_.setVisible(isSkiff && plays);
@@ -225,6 +252,9 @@ void FM1Editor::handleNoteOn(juce::MidiKeyboardState*, int ch, int note, float v
     // Felucca: the keys play the selected part (as its own keys do), on that part's channel;
     // the note-off goes where its note-on went
     if (auto f = proc_.felucca()) ch = f->selected() + 1;
+   #if FM1_SKIFF
+    if (auto f = proc_.currentSkiff()) ch = f->selected() + 1;
+   #endif
     noteChannel_[size_t(note & 127)] = ch;
    #endif
     auto m = juce::MidiMessage::noteOn(ch, note, vel);
@@ -304,11 +334,18 @@ void FM1Editor::resized() {
     tabs_.setBounds(r);
     unsupported_.setBounds(r);
    #if FM1_SKIFF
+   #if JUCE_MAC
+    editSkiff_.setBounds(getWidth()-220,8,210,28);
+    if(skiffWeb_) skiffWeb_->setBounds(r);
+   #endif
     auto sk=r.reduced(24);
     skiffHelp_.setBounds(sk.removeFromTop(36));
     auto controls = sk.removeFromTop(46).withSizeKeepingCentre(440,36);
     skiffImport_.setBounds(controls.removeFromLeft(250));
     skiffPlay_.setBounds(controls.removeFromRight(180));
+   #if JUCE_MAC
+    if(skiffWeb_) skiffPlay_.setBounds(getWidth()-390,8,160,28);
+   #endif
     sk.removeFromTop(16);
     skiffUsb_.setBounds(sk.removeFromTop(154));
     sk.removeFromTop(18);

@@ -205,3 +205,43 @@ a hands-on check.
 The test editor auto-selected LOOM-8 FM-1 and verified both close behaviours
 with a physical device (`FM1_CHECK_FOLLOW=1 bash scripts/test-skiff-au.sh`).
 The installed AU passed auval, Cocoa view and eight-bus rendering tests.
+
+### 0.10.6 — offline SKIFF editor on macOS
+
+Select SKIFF, load a project if desired and click Open SKIFF Editor. Back to
+Project returns to the USB, export and routing controls. The local view
+automatically opens a private port to this instance. Its Connect/Disconnect
+control affects only the editor link. Follow Hardware remains an explicit,
+separate opt-in. The JUCE keyboard uses the selected SKIFF part. In Internal
+Sequencer mode external notes are filtered before adding local audition notes.
+
+The original editor runs inside a JUCE NSViewComponent hosting WKWebView.
+The source is packaged from the pinned checkout at build time with local fonts,
+notices and a private JS transport. No physical MIDI ports or external scripts
+are exposed to the page. A bounded SysEx adapter calls the firmware editor
+handler against the processor's relocated state. WATCH pushes are polled at
+20 Hz. DAW MIDI mode blocks transport starts and enforces six MIDI channels.
+Desktop non-macOS builds do not embed this view.
+
+Browser Library entries are temporary. Copy sounds to user slots before
+leaving the editor, then save the DAW project. Use the existing native panel
+for backup import, hardware transfers and song/stem export. Screen casting,
+microphone recording, browser downloads, OTA and raw backup restore are
+excluded. SKIFF parameter locks still need the original project for playback.
+
+Local checks on arm64:
+- Native editor test: malformed input, track selection, preset, FM6, sample
+  metadata, mixer, song, step editing, transport, WATCH and state restore.
+- Node test: offline packaging, two isolated ports, requests and pushes.
+- bash scripts/test-skiff-web.sh: real WebKit connected to native code without
+  hardware, all nine tabs opened, track 5 selected, edited tempo (153 BPM)
+  restored in a fresh processor from the DAW state.
+- bash scripts/test-skiff-au.sh and installed auval: 0xA06, eight stereo
+  outputs, Cocoa editor, 44.1/48/96 kHz and master/stem exclusivity passed.
+
+Logic checklist: save current work, relaunch Logic and open an empty project
+first. This resolved the user's 0.10.5 discovery issue. Open a new instance,
+test the sample file chooser and an actual sound edit, save and reopen offline,
+then verify multiple instances and mixer auxes. Compare a real arrangement
+with its MIDI and WAV exports. Heavy editor or storage operations still use
+the engine mutex; real-time behaviour under load is not certified.

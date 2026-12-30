@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 # these must be set before project() to take effect
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
-project(VirtualFM1 VERSION 0.10.5 LANGUAGES C CXX)
+project(VirtualFM1 VERSION 0.10.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -381,7 +381,7 @@ if(FM1_BUILD_SKIFF)
     add_custom_command(OUTPUT "${skiffObj}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${skiffDir}"
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/engines/felucca/fel_state_build.py" ${skiffArgs}
-        DEPENDS engines/skiff/skiff_core.c engines/skiff/SkiffExport.inc engines/felucca/fel_state.py engines/felucca/fel_state_build.py ${skiffSources}
+        DEPENDS engines/skiff/skiff_core.c engines/skiff/SkiffEditor.inc engines/skiff/SkiffExport.inc engines/felucca/fel_state.py engines/felucca/fel_state_build.py ${skiffSources}
         VERBATIM)
     set_source_files_properties("${skiffObj}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
     add_library(fm1_skiff STATIC "${skiffObj}")
@@ -508,6 +508,22 @@ if(FM1_BUILD_PLUGIN)
         juce::juce_recommended_warning_flags)
     if(FM1_BUILD_SKIFF)
         target_link_libraries(VirtualFM1 PUBLIC fm1_skiff)
+        if(APPLE AND NOT IOS)
+            set(editorHtml "${CMAKE_CURRENT_BINARY_DIR}/SkiffEditor.html")
+            file(GLOB skiffWebFonts CONFIGURE_DEPENDS "${FM1_SKIFF_SOURCE}/web/fonts/*")
+            add_custom_command(OUTPUT "${editorHtml}"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/skiff-editor.py"
+                        "${FM1_SKIFF_SOURCE}" "${editorHtml}"
+                DEPENDS scripts/skiff-editor.py scripts/skiff-midi.js
+                    "${FM1_SKIFF_SOURCE}/web/editor.html" "${FM1_SKIFF_SOURCE}/web/fukiai.ttf"
+                    "${FM1_SKIFF_SOURCE}/web/FUKIAI-LICENSE.txt" ${skiffWebFonts}
+                VERBATIM)
+            juce_add_binary_data(SkiffWebAssets HEADER_NAME SkiffWebData.h
+                NAMESPACE SkiffWebData SOURCES "${editorHtml}")
+            target_sources(VirtualFM1 PRIVATE plugin/SkiffWeb.mm)
+            set_source_files_properties(plugin/SkiffWeb.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+            target_link_libraries(VirtualFM1 PRIVATE SkiffWebAssets "-framework WebKit")
+        endif()
     endif()
     # Link-time optimisation where the linker reads what the compiler leaves: Apple's, and GCC's
     # with its own plugin. Not with Clang on Linux (GNU ld reads LLVM bitcode only when LLVM's

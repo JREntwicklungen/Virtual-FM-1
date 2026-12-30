@@ -252,7 +252,7 @@ private:
     juce::AudioBuffer<float> skiffStems_,skiffHostStems_;
     bool skiffRunning_ = false;
     void routeSkiff(juce::AudioBuffer<float>&, const juce::AudioBuffer<float>&);
-    void renderSkiff(juce::AudioBuffer<float>&,juce::MidiBuffer&);
+    void renderSkiff(juce::AudioBuffer<float>&,juce::MidiBuffer&,bool daw);
    #endif
     std::atomic<int> firmwareIndex_{1};               // into fm1::firmwareChoices()
    #if FM1_FELUCCA
